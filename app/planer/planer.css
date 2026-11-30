@@ -190,6 +190,21 @@ button {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
     color:#f7f7f7;
 }
+.jump-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.jump-input.is-invalid {
+    outline: 2px solid #d9534f;
+}
+.jump-calendar {
+    cursor: pointer;
+    border-radius: 8px;
+    padding: 4px 8px;
+    background: transparent;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+}
 
 .week-popup-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .week-popup-text { display: flex; flex-direction: column; align-items: center; font-size: 13px; }
@@ -401,6 +416,20 @@ button {
     background: transparent;
     cursor: pointer;
     font-size: 13px;
+}
+.edit-badge-button {
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+
+.edit-badge-button:hover {
+    filter: brightness(1.1);
+}
+
+/* shown while the type has been switched but not saved yet */
+.edit-badge-button.is-changed {
+    border-color: currentColor;
+    border-style: dashed;
 }
 
 .day-header > span:last-child {

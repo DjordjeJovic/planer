@@ -85,16 +85,49 @@ function addWeeks(date, count) {
     return result;
 }
 
+// typing helper: "17122026" -> "17.12.2026"
+function maskDMY(text) {
+    const digits = text.replace(/\D/g, "").slice(0, 8);
+    return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)]
+        .filter(Boolean)
+        .join(".");
+}
+
+// "17.12.2026" -> "2026-12-17" (empty string if it is not a real date)
+function parseDMY(text) {
+    const match = text.trim().match(/^(\d{1,2})[.\s/-]+(\d{1,2})[.\s/-]+(\d{4})\.?$/);
+
+    if (!match) {
+        return "";
+    }
+
+    const day = Number(match[1]);
+    const month = Number(match[2]);
+    const year = Number(match[3]);
+    const date = new Date(year, month - 1, day);
+
+    if (
+        date.getFullYear() !== year ||
+        date.getMonth() !== month - 1 ||
+        date.getDate() !== day
+    ) {
+        return "";
+    }
+
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 export default function PlanerPage() {
     const supabase = createClient();
 
     // which week is on screen (always a Monday)
     const thisMonday = getMonday(new Date());
     const [viewedMonday, setViewedMonday] = useState(() => getMonday(new Date()));
-    const [weekExpanded, setWeekExpanded] = useState(false); // week button enlarged, arrows shown
+    const [weekPopupOpen, setWeekPopupOpen] = useState(false); // popup with the week arrows
     const [jumpOpen, setJumpOpen] = useState(false); // plus turned into a date input
     const [jumpDate, setJumpDate] = useState("");
     const weekPickerRef = useRef(null);
+    const datePickerRef = useRef(null); // hidden native date input behind the calendar button
 
     const currentDay = dayLabel();
     const startOfWeek = viewedMonday;
@@ -106,6 +139,16 @@ export default function PlanerPage() {
 
     const shortDate = { day: "2-digit", month: "2-digit" };
     const weekLabel = `${viewedMonday.toLocaleDateString("sr-RS", shortDate)} – ${viewedSunday.toLocaleDateString("sr-RS", shortDate)}`;
+
+    const weeksAway = Math.round(
+        (viewedMonday - thisMonday) / (7 * 24 * 60 * 60 * 1000)
+    );
+    const weekHint =
+        weeksAway === 0 ? "This week"
+        : weeksAway === 1 ? "Next week"
+        : weeksAway === -1 ? "Last week"
+        : weeksAway > 0 ? `In ${weeksAway} weeks`
+        : `${-weeksAway} weeks ago`;
 
     const [tasks, setTasks] = useState([]);
     const [events, setEvents] = useState([]);
@@ -245,7 +288,7 @@ export default function PlanerPage() {
                 weekPickerRef.current &&
                 !weekPickerRef.current.contains(event.target)
             ) {
-                setWeekExpanded(false);
+                setWeekPopupOpen(false);
                 setJumpOpen(false);
                 setJumpDate("");
             }
@@ -371,7 +414,43 @@ export default function PlanerPage() {
         setViewedMonday(getMonday(picked));
         setJumpOpen(false);
         setJumpDate("");
-        setWeekExpanded(false);
+        setWeekPopupOpen(false);
+    }
+
+    // calendar button: opens the phone's / browser's own date picker.
+    // The picked date only fills the text field (dd.mm.yyyy); you still confirm with the check button.
+    function openNativePicker() {
+        const input = datePickerRef.current;
+
+        if (!input) {
+            return;
+        }
+
+        // start the picker on the typed date, if it is a real one
+        const typed = parseDMY(jumpDate);
+        input.value = typed || "";
+
+        if (typeof input.showPicker === "function") {
+            try {
+                input.showPicker();
+                return;
+            } catch (error) {
+                // some browsers refuse showPicker, fall through
+            }
+        }
+
+        input.focus();
+        input.click();
+    }
+
+    // "2026-12-17" -> "17.12.2026"
+    function pickFromCalendar(value) {
+        if (!value) {
+            return;
+        }
+
+        const [year, month, day] = value.split("-");
+        setJumpDate(`${day}.${month}.${year}`);
     }
 
     // Notes work like iPhone Notes: the list shows your notes, tapping one opens it
@@ -901,73 +980,121 @@ async function deleteItems() {
                     </div>
                     <div className="week-controls" ref={weekPickerRef}>
                         <p className="week-paragraph">Week: </p>
-                        {weekExpanded && (
-                            <button
-                                type="button"
-                                className="week-arrow"
-                                aria-label="Previous week"
-                                onClick={() => changeWeek(-1)}
-                            >
-                                ‹
-                            </button>
-                        )}
-
                         <button
-                            className={`week-button ${weekExpanded ? "is-expanded" : ""}`}
+                            className="week-button"
                             type="button"
                             onClick={() => {
-                                setWeekExpanded((open) => !open);
+                                setWeekPopupOpen((open) => !open);
                                 setJumpOpen(false);
                                 setJumpDate("");
                             }}
                         >
                             {weekLabel}
                         </button>
+                        <button
+                            className="plus-button"
+                            type="button"
+                            onClick={() => {
+                                setJumpOpen((open) => !open);
+                                setWeekPopupOpen(false);
+                                setJumpDate("");
+                            }}
+                        >
+                            ＋
+                        </button>
 
-                        {weekExpanded && (
-                            <button
-                                type="button"
-                                className="week-arrow"
-                                aria-label="Next week"
-                                onClick={() => changeWeek(1)}
-                            >
-                                ›
-                            </button>
+                        {weekPopupOpen && (
+                            <div className="week-popup">
+                                <div className="week-popup-row">
+                                    <button
+                                        type="button"
+                                        className="week-arrow"
+                                        aria-label="Previous week"
+                                        onClick={() => changeWeek(-1)}
+                                    >
+                                        ‹
+                                    </button>
+                                    <div className="week-popup-text">
+                                        <strong>{weekLabel}</strong>
+                                        <span>{weekHint}</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="week-arrow"
+                                        aria-label="Next week"
+                                        onClick={() => changeWeek(1)}
+                                    >
+                                        ›
+                                    </button>
+                                </div>
+                                {!isCurrentWeek && (
+                                    <button
+                                        type="button"
+                                        className="week-today"
+                                        onClick={() => setViewedMonday(getMonday(new Date()))}
+                                    >
+                                        Back to this week
+                                    </button>
+                                )}
+                            </div>
                         )}
 
-                        {jumpOpen ? (
-                            <div className="jump-box">
-                                <input
-                                    type="date"
-                                    className="jump-input"
-                                    value={jumpDate}
-                                    onChange={(event) => setJumpDate(event.target.value)}
-                                    onKeyDown={(event) => {
-                                        if (event.key === "Enter") {
-                                            jumpToDate(jumpDate);
-                                        }
-                                    }}
-                                />
-                                <button
-                                    type="button"
-                                    className="jump-go"
-                                    aria-label="Go to this date"
-                                    onClick={() => jumpToDate(jumpDate)}
-                                >
-                                    ✔
-                                </button>
+                        {jumpOpen && (
+                            <div className="week-popup">
+                                <div className="jump-label">
+                                    Go to date
+                                    <div className="jump-row">
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            placeholder="dd.mm.yyyy"
+                                            maxLength={10}
+                                            className={`jump-input ${
+                                                jumpDate.length === 10 && !parseDMY(jumpDate)
+                                                    ? "is-invalid"
+                                                    : ""
+                                            }`}
+                                            value={jumpDate}
+                                            onChange={(event) => setJumpDate(maskDMY(event.target.value))}
+                                            onKeyDown={(event) => {
+                                                if (event.key === "Enter") {
+                                                    jumpToDate(parseDMY(jumpDate));
+                                                }
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            className="jump-calendar"
+                                            aria-label="Pick from calendar"
+                                            onClick={openNativePicker}
+                                        >
+                                            📅
+                                        </button>
+                                        <input
+                                            ref={datePickerRef}
+                                            type="date"
+                                            tabIndex={-1}
+                                            aria-hidden="true"
+                                            onChange={(event) => pickFromCalendar(event.target.value)}
+                                            style={{
+                                                position: "absolute",
+                                                width: 0,
+                                                height: 0,
+                                                opacity: 0,
+                                                pointerEvents: "none",
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            className="jump-go"
+                                            aria-label="Go to this date"
+                                            onClick={() => jumpToDate(parseDMY(jumpDate))}
+                                        >
+                                            ✔
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
-                        ) : (
-                            <button
-                                className="plus-button"
-                                type="button"
-                                onClick={() => {
-                                    setJumpOpen(true);
-                                    setWeekExpanded(false);
-                                }}
-                            >
-                                ＋
-                            </button>
                         )}
                     </div>
                     <button
