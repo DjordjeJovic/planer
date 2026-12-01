@@ -18,6 +18,10 @@ const days = [
 
 const hours = Array.from({ length: 24 }, (_, index) => index);
 
+// drag & drop
+const DRAG_SNAP = 15;      // minutes: the block snaps to 15-minute steps
+const LONG_PRESS_MS = 350; // touch screens: hold this long before a drag starts
+
 function formatTime(time) {
     const [hour, minute] = time.split(":").map(Number);
     const suffix = hour >= 12 ? "PM" : "AM";
@@ -187,6 +191,13 @@ export default function PlanerPage() {
     const [notesOpen, setNotesOpen] = useState(false);
     const [upcomingOpen, setUpcomingOpen] = useState(false);
     const scrollRef = useRef(null);
+
+    // drag & drop
+    const dragRef = useRef(null);            // live drag info (changes on every move, so not state)
+    const dragFrame = useRef(null);          // auto-scroll animation frame
+    const dragApi = useRef({});              // always points at this render's functions
+    const suppressClickRef = useRef(false);  // a drop must not also count as a click
+    const [dragView, setDragView] = useState(null); // { id, day, start, end } while dragging
 
     // once: find the user and load the notes
     useEffect(() => {
@@ -904,12 +915,326 @@ async function deleteItems() {
     setNotesOpen(false);
 }
 
+    // ---------------- drag & drop ----------------
+    // Mouse: press a block, move a few pixels and it follows the pointer.
+    // Touch: press and HOLD a moment, then drag (a quick swipe still scrolls the planner).
+    function handleBlockPointerDown(e, item) {
+        // not while selecting items for delete or while adding something
+        if (deleteSelect || addingType || e.button > 0) {
+            return;
+        }
+
+        const blockRect = e.currentTarget.getBoundingClientRect();
+        const isTouch = e.pointerType === "touch";
+
+        dragRef.current = {
+            item,
+            pointerId: e.pointerId,
+            isTouch,
+            startX: e.clientX,
+            startY: e.clientY,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            grabOffsetY: e.clientY - blockRect.top, // where on the block you grabbed it
+            active: false,
+            target: null,
+            timer: null,
+        };
+
+        if (isTouch) {
+            dragRef.current.timer = setTimeout(() => {
+                if (dragRef.current && dragRef.current.item.id === item.id) {
+                    dragApi.current.activateDrag();
+                }
+            }, LONG_PRESS_MS);
+        }
+    }
+
+    function activateDrag() {
+        const drag = dragRef.current;
+
+        if (!drag) {
+            return;
+        }
+
+        drag.active = true;
+        document.body.style.userSelect = "none";
+
+        if (navigator.vibrate) {
+            navigator.vibrate(15);
+        }
+
+        updateDragTarget();
+        dragFrame.current = requestAnimationFrame(autoScrollStep);
+    }
+
+    // works out which day and time the block is hovering over
+    function updateDragTarget() {
+        const drag = dragRef.current;
+        const box = scrollRef.current;
+
+        if (!drag || !drag.active || !box) {
+            return;
+        }
+
+        const bodies = box.querySelectorAll(".day-body");
+        const cell = box.querySelector(".hour-cell");
+
+        if (bodies.length === 0 || !cell) {
+            return;
+        }
+
+        const hourHeight = cell.getBoundingClientRect().height;
+
+        // day = the last column whose left edge is left of the pointer
+        let dayIndex = 0;
+        bodies.forEach((body, index) => {
+            if (drag.lastX >= body.getBoundingClientRect().left) {
+                dayIndex = index;
+            }
+        });
+
+        // time = pointer height minus where you grabbed the block, snapped to DRAG_SNAP
+        const duration = timeToMinutes(drag.item.end) - timeToMinutes(drag.item.start);
+        const gridTop = bodies[0].getBoundingClientRect().top;
+        const rawStart = ((drag.lastY - drag.grabOffsetY - gridTop) / hourHeight) * 60;
+        const maxStart = 23 * 60 + 59 - duration;
+        const start = Math.max(
+            0,
+            Math.min(Math.round(rawStart / DRAG_SNAP) * DRAG_SNAP, maxStart)
+        );
+
+        const next = {
+            day: days[dayIndex],
+            start: minutesToTime(start),
+            end: minutesToTime(start + duration),
+        };
+
+        const previous = drag.target;
+
+        if (previous && previous.day === next.day && previous.start === next.start) {
+            return;
+        }
+
+        drag.target = next;
+        setDragView({ id: drag.item.id, ...next });
+    }
+
+    // near the edge of the planner while dragging: scroll it
+    function autoScrollStep() {
+        const drag = dragRef.current;
+        const box = scrollRef.current;
+
+        if (!drag || !drag.active || !box) {
+            return;
+        }
+
+        const rect = box.getBoundingClientRect();
+        const edge = 56;
+        const speed = 14;
+        let dx = 0;
+        let dy = 0;
+
+        if (drag.lastY < rect.top + edge) {
+            dy = -speed;
+        } else if (drag.lastY > rect.bottom - edge) {
+            dy = speed;
+        }
+
+        if (drag.lastX < rect.left + edge) {
+            dx = -speed;
+        } else if (drag.lastX > rect.right - edge) {
+            dx = speed;
+        }
+
+        if (dx !== 0 || dy !== 0) {
+            box.scrollBy(dx, dy);
+            updateDragTarget();
+        }
+
+        dragFrame.current = requestAnimationFrame(autoScrollStep);
+    }
+
+    function endDrag() {
+        const drag = dragRef.current;
+
+        if (drag && drag.timer) {
+            clearTimeout(drag.timer);
+        }
+
+        if (dragFrame.current) {
+            cancelAnimationFrame(dragFrame.current);
+            dragFrame.current = null;
+        }
+
+        document.body.style.userSelect = "";
+        dragRef.current = null;
+        setDragView(null);
+    }
+
+    // the drop: update the screen immediately, then save; undo if saving fails
+    async function commitDrag(drag) {
+        const item = drag.item;
+        const target = drag.target;
+
+        if (
+            !target ||
+            (target.day === item.day &&
+                target.start === item.start &&
+                target.end === item.end)
+        ) {
+            return;
+        }
+
+        const isTask = item.type === "task";
+        const setList = isTask ? setTasks : setEvents;
+
+        const applyValues = (values) => (list) =>
+            list.map((entry) =>
+                entry.id === item.id ? { ...entry, ...values } : entry
+            );
+
+        setList(applyValues({ day: target.day, start: target.start, end: target.end }));
+
+        // keep the edit panel in sync if this item is open there
+        if (selectedItem && selectedItem.id === item.id) {
+            setSelectedItem({
+                ...selectedItem,
+                day: target.day,
+                start: target.start,
+                end: target.end,
+            });
+            setStartTime(target.start);
+            setEndTime(target.end);
+        }
+
+        const { error } = await supabase
+            .from(isTask ? "tasks" : "events")
+            .update({
+                day: target.day,
+                start_time: target.start,
+                end_time: target.end,
+            })
+            .eq("id", item.id)
+            .eq("user_id", userId);
+
+        if (error) {
+            console.error("Greška pri premeštanju:", error.message);
+            setList(applyValues({ day: item.day, start: item.start, end: item.end }));
+        }
+    }
+
+    dragApi.current = { activateDrag, updateDragTarget, endDrag, commitDrag };
+
+    // pointer listeners live on the window, because the block can be
+    // re-drawn in another column while you drag it
+    useEffect(() => {
+        function onMove(e) {
+            const drag = dragRef.current;
+
+            if (!drag || e.pointerId !== drag.pointerId) {
+                return;
+            }
+
+            // mouse button released outside the window
+            if (!drag.isTouch && e.buttons === 0) {
+                dragApi.current.endDrag();
+                return;
+            }
+
+            drag.lastX = e.clientX;
+            drag.lastY = e.clientY;
+
+            if (drag.active) {
+                dragApi.current.updateDragTarget();
+                return;
+            }
+
+            const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+
+            if (drag.isTouch) {
+                // finger moved before the long press: it is a scroll, not a drag
+                if (moved > 10) {
+                    dragApi.current.endDrag();
+                }
+                return;
+            }
+
+            if (moved >= 5) {
+                dragApi.current.activateDrag();
+            }
+        }
+
+        function onUp(e) {
+            const drag = dragRef.current;
+
+            if (!drag || e.pointerId !== drag.pointerId) {
+                return;
+            }
+
+            const wasActive = drag.active;
+
+            if (wasActive) {
+                suppressClickRef.current = true;
+                setTimeout(() => {
+                    suppressClickRef.current = false;
+                }, 80);
+            }
+
+            dragApi.current.endDrag();
+
+            if (wasActive) {
+                dragApi.current.commitDrag(drag);
+            }
+        }
+
+        function onCancel(e) {
+            const drag = dragRef.current;
+
+            if (drag && e.pointerId === drag.pointerId) {
+                dragApi.current.endDrag();
+            }
+        }
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onCancel);
+
+        return () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+        };
+    }, []);
+
+    // touch: once a drag is active the planner must not scroll under the finger
+    useEffect(() => {
+        const box = scrollRef.current;
+
+        if (!box) {
+            return;
+        }
+
+        function blockScroll(e) {
+            if (dragRef.current && dragRef.current.active) {
+                e.preventDefault();
+            }
+        }
+
+        box.addEventListener("touchmove", blockScroll, { passive: false });
+        return () => box.removeEventListener("touchmove", blockScroll);
+    }, []);
+
     const rightPanelOpen =
         upcomingOpen || (selectedItem !== null && deleteSelect == null);
 
     const editingNote = notes.find((note) => note.id === editingNoteId) || null;
 
-    const allItems = [...tasks, ...events];
+    const allItems = [...tasks, ...events].map((item) =>
+        dragView && dragView.id === item.id
+            ? { ...item, day: dragView.day, start: dragView.start, end: dragView.end }
+            : item
+    );
 
     return (
         <div className={`planner-page ${addMenuOpen ? "menu-open" : ""}`}>
@@ -1212,6 +1537,10 @@ async function deleteItems() {
                                         .filter((item) => item.day === day)
                                         .map((item) => (
                                             <button onClick={() => {
+                                                if (suppressClickRef.current) {
+                                                    suppressClickRef.current = false;
+                                                    return;
+                                                }
                                                 setSelectedItem(item);
                                                 setEditType(item.type);
                                                 setEdit(item.name);
@@ -1234,9 +1563,17 @@ async function deleteItems() {
                                                 deleteSelect && forDelete.includes(item.id)
                                                     ? "item-selected"
                                                     : ""
-                                            } ${nowPulseIds.includes(item.id) ? "item-now" : ""}`}
+                                            } ${nowPulseIds.includes(item.id) ? "item-now" : ""} ${
+                                                dragView && dragView.id === item.id ? "item-dragging" : ""
+                                            }`}
                                                 
                                                 style={getItemStyle(item)}
+                                                onPointerDown={(e) => handleBlockPointerDown(e, item)}
+                                                onContextMenu={(e) => {
+                                                    if (dragRef.current) {
+                                                        e.preventDefault(); // long-press menu on phones
+                                                    }
+                                                }}
                                             >
                                                 <span className="item-name">
                                                     {item.name}
