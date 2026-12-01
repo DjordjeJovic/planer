@@ -150,6 +150,14 @@ export default function PlanerPage() {
         : weeksAway > 0 ? `In ${weeksAway} weeks`
         : `${-weeksAway} weeks ago`;
 
+    // year of the viewed week; a week that crosses New Year shows both, e.g. 2026/27
+    const startYear = viewedMonday.getFullYear();
+    const endYear = viewedSunday.getFullYear();
+    const yearLabel =
+        startYear === endYear
+            ? String(startYear)
+            : `${startYear}/${String(endYear).slice(2)}`;
+
     const [tasks, setTasks] = useState([]);
     const [events, setEvents] = useState([]);
 
@@ -979,7 +987,20 @@ async function deleteItems() {
                     )}
                     </div>
                     <div className="week-controls" ref={weekPickerRef}>
-                        <p className="week-paragraph">Week: </p>
+                        <button
+                            type="button"
+                            className={`week-paragraph week-home ${isCurrentWeek ? "is-current" : ""}`}
+                            title="Back to this week"
+                            disabled={isCurrentWeek}
+                            onClick={() => {
+                                setViewedMonday(getMonday(new Date()));
+                                setWeekPopupOpen(false);
+                                setJumpOpen(false);
+                                setJumpDate("");
+                            }}
+                        >
+                            Week:
+                        </button>
                         <button
                             className="week-button"
                             type="button"
@@ -990,6 +1011,7 @@ async function deleteItems() {
                             }}
                         >
                             {weekLabel}
+                            <span className="week-year">{yearLabel}</span>
                         </button>
                         <button
                             className="plus-button"
@@ -1016,7 +1038,7 @@ async function deleteItems() {
                                     </button>
                                     <div className="week-popup-text">
                                         <strong>{weekLabel}</strong>
-                                        <span>{weekHint}</span>
+                                        <span>{yearLabel} · {weekHint}</span>
                                     </div>
                                     <button
                                         type="button"

@@ -173,6 +173,35 @@ button {
     line-height: 1;
 }
 .week-controls { position: relative; }
+.week-year {
+    margin-left: 6px;
+    font-size: 0.7em;
+    opacity: 0.6;
+    font-weight: 500;
+}
+.week-home {
+    background: transparent;
+    border: none;
+    padding: 2px 4px;
+    font: inherit;
+    color: inherit;
+}
+
+/* on another week: looks clickable */
+.week-home:not(.is-current) {
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+
+.week-home:not(.is-current):hover {
+    text-decoration-style: solid;
+}
+
+/* on the current week: plain text again */
+.week-home.is-current {
+    cursor: default;
+}
 
 .week-popup {
     position: absolute;
