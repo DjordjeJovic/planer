@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import "./planer.css";
 import "./planer-mobile.css";
 import "./planer-notes.css";
@@ -197,7 +198,9 @@ export default function PlanerPage() {
     const dragFrame = useRef(null);          // auto-scroll animation frame
     const dragApi = useRef({});              // always points at this render's functions
     const suppressClickRef = useRef(false);  // a drop must not also count as a click
-    const [dragView, setDragView] = useState(null); // { id, day, start, end } while dragging
+    const [dragView, setDragView] = useState(null); // { id, day, start, end } = the slot it will snap into
+    const [dragGhost, setDragGhost] = useState(null); // { item } = the copy that follows the pointer
+    const ghostRef = useRef(null);
 
     // once: find the user and load the notes
     useEffect(() => {
@@ -936,6 +939,9 @@ async function deleteItems() {
             lastX: e.clientX,
             lastY: e.clientY,
             grabOffsetY: e.clientY - blockRect.top, // where on the block you grabbed it
+            grabOffsetX: e.clientX - blockRect.left,
+            width: blockRect.width,
+            height: blockRect.height,
             active: false,
             target: null,
             timer: null,
@@ -959,6 +965,7 @@ async function deleteItems() {
 
         drag.active = true;
         document.body.style.userSelect = "none";
+        setDragGhost({ item: drag.item });
 
         if (navigator.vibrate) {
             navigator.vibrate(15);
@@ -1068,6 +1075,7 @@ async function deleteItems() {
         }
 
         document.body.style.userSelect = "";
+        setDragGhost(null);
         dragRef.current = null;
         setDragView(null);
     }
@@ -1124,7 +1132,21 @@ async function deleteItems() {
         }
     }
 
-    dragApi.current = { activateDrag, updateDragTarget, endDrag, commitDrag };
+    // the floating copy sticks to the pointer pixel by pixel (no snapping)
+    function positionGhost() {
+        const drag = dragRef.current;
+        const ghost = ghostRef.current;
+
+        if (!drag || !ghost) {
+            return;
+        }
+
+        ghost.style.transform = `translate(${drag.lastX - drag.grabOffsetX}px, ${
+            drag.lastY - drag.grabOffsetY
+        }px)`;
+    }
+
+    dragApi.current = { activateDrag, updateDragTarget, endDrag, commitDrag, positionGhost };
 
     // pointer listeners live on the window, because the block can be
     // re-drawn in another column while you drag it
@@ -1146,6 +1168,7 @@ async function deleteItems() {
             drag.lastY = e.clientY;
 
             if (drag.active) {
+                dragApi.current.positionGhost();
                 dragApi.current.updateDragTarget();
                 return;
             }
@@ -1907,6 +1930,35 @@ async function deleteItems() {
                     </button>
                 </div>
             </div>
+            {dragGhost &&
+                dragRef.current &&
+                createPortal(
+                    <div
+                        className="drag-ghost"
+                        style={{
+                            width: dragRef.current.width,
+                            height: dragRef.current.height,
+                        }}
+                        ref={(element) => {
+                            ghostRef.current = element;
+                            dragApi.current.positionGhost();
+                        }}
+                    >
+                        <div
+                            className={`drag-ghost-inner ${
+                                dragGhost.item.type === "event" ? "event-block" : "task-block"
+                            }`}
+                        >
+                            <span className="item-name">{dragGhost.item.name}</span>
+                            <span className="item-time">
+                                {formatTime(dragView ? dragView.start : dragGhost.item.start)}
+                                {" - "}
+                                {formatTime(dragView ? dragView.end : dragGhost.item.end)}
+                            </span>
+                        </div>
+                    </div>,
+                    document.body
+                )}
             {addingType && selectedCell && (
                 <div className="modal-overlay">
                     <div className="task-modal">
