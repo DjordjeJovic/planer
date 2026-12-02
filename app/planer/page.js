@@ -90,6 +90,20 @@ function addWeeks(date, count) {
     return result;
 }
 
+// the date of a weekday inside the week that starts on `monday`
+function dateOfDay(monday, dayName) {
+    const date = new Date(monday);
+    date.setDate(date.getDate() + days.indexOf(dayName));
+    return date;
+}
+
+// Date -> "17.12.2026"
+function formatDMY(date) {
+    return `${String(date.getDate()).padStart(2, "0")}.${String(
+        date.getMonth() + 1
+    ).padStart(2, "0")}.${date.getFullYear()}`;
+}
+
 // typing helper: "17122026" -> "17.12.2026"
 function maskDMY(text) {
     const digits = text.replace(/\D/g, "").slice(0, 8);
@@ -179,6 +193,8 @@ export default function PlanerPage() {
     const [edit, setEdit] = useState("");
     const [editDescription, setEditDescription] = useState("");
     const [editType, setEditType] = useState("task"); // what the item will be after Save
+    const [editDate, setEditDate] = useState("");        // dd.mm.yyyy in the edit panel
+    const editDatePickerRef = useRef(null);
     const [forDelete, setForDelete] = useState([]);
     const [deleteSelect, setDeleteSelect] = useState(null);
     const [showTransformButton, setShowTransformButton] = useState(false);
@@ -685,15 +701,75 @@ async function saveItem() {
     }
     
     
+// What the date field says compared to where the item is now.
+// changed = false -> day / week stay exactly as they are in the database
+function resolveEditDate() {
+    const iso = parseDMY(editDate);
+
+    if (!iso || !selectedItem) {
+        return null;
+    }
+
+    if (iso === toKey(dateOfDay(viewedMonday, selectedItem.day))) {
+        return { changed: false, day: selectedItem.day, weekStart: weekKey };
+    }
+
+    const picked = new Date(`${iso}T00:00:00`);
+
+    return {
+        changed: true,
+        day: days[getDayOfWeek(picked)],
+        weekStart: toKey(getMonday(picked)),
+    };
+}
+
+// calendar button in the edit panel
+function openEditDatePicker() {
+    const input = editDatePickerRef.current;
+
+    if (!input) {
+        return;
+    }
+
+    input.value = parseDMY(editDate) || "";
+
+    if (typeof input.showPicker === "function") {
+        try {
+            input.showPicker();
+            return;
+        } catch (error) {
+            // fall through
+        }
+    }
+
+    input.focus();
+    input.click();
+}
+
+function pickEditDate(value) {
+    if (!value) {
+        return;
+    }
+
+    const [year, month, day] = value.split("-");
+    setEditDate(`${day}.${month}.${year}`);
+}
+
 async function saveEdit() {
+    if (selectedItem === null) {
+        return;
+    }
+
     // the badge was switched: Save moves the item to the other table
-    if (selectedItem !== null && editType !== selectedItem.type) {
+    if (editType !== selectedItem.type) {
         await convertItem();
         return;
     }
 
+    const when = resolveEditDate();
+
     if (
-        selectedItem === null ||
+        !when ||
         !edit.trim() ||
         minutes(endTime) <= minutes(startTime)
     ) {
@@ -702,14 +778,22 @@ async function saveEdit() {
 
     const table = selectedItem.type === "task" ? "tasks" : "events";
 
+    const changes = {
+        name: edit.trim(),
+        description: editDescription,
+        start_time: startTime,
+        end_time: endTime,
+    };
+
+    // only touch day / week when the date was really changed
+    if (when.changed) {
+        changes.day = when.day;
+        changes.week_start = when.weekStart;
+    }
+
     const { error } = await supabase
         .from(table)
-        .update({
-            name: edit.trim(),
-            description: editDescription,
-            start_time: startTime,
-            end_time: endTime,
-        })
+        .update(changes)
         .eq("id", selectedItem.id)
         .eq("user_id", userId);
 
@@ -718,24 +802,36 @@ async function saveEdit() {
         return;
     }
 
-    const updateItem = (item) => {
-        if (item.id === selectedItem.id) {
-            return {
-                ...item,
-                name: edit.trim(),
-                description: editDescription,
-                start: startTime,
-                end: endTime,
-            };
-        }
+    const setList = selectedItem.type === "task" ? setTasks : setEvents;
 
-        return item;
-    };
+    // an event belongs to one week; a task shows from its start week onward
+    const stillVisible =
+        !when.changed ||
+        (selectedItem.type === "event"
+            ? when.weekStart === weekKey
+            : when.weekStart <= weekKey);
 
-    if (selectedItem.type === "task") {
-        setTasks((previous) => previous.map(updateItem));
+    if (!stillVisible) {
+        setList((previous) =>
+            previous.filter((item) => item.id !== selectedItem.id)
+        );
     } else {
-        setEvents((previous) => previous.map(updateItem));
+        setList((previous) =>
+            previous.map((item) =>
+                item.id === selectedItem.id
+                    ? {
+                          ...item,
+                          name: edit.trim(),
+                          description: editDescription,
+                          start: startTime,
+                          end: endTime,
+                          ...(when.changed
+                              ? { day: when.day, week_start: when.weekStart }
+                              : {}),
+                      }
+                    : item
+            )
+        );
     }
 
     setSelectedItem(null);
@@ -779,9 +875,12 @@ async function deleteItem() {
 // 1. insert a copy into the other table (using what is currently in the edit form),
 // 2. delete the original, 3. update the screen.
 async function convertItem() {
+    const when = selectedItem ? resolveEditDate() : null;
+
     if (
         selectedItem === null ||
         !userId ||
+        !when ||
         !edit.trim() ||
         minutes(endTime) <= minutes(startTime)
     ) {
@@ -797,13 +896,13 @@ async function convertItem() {
         .insert({
             user_id: userId,
             name: edit.trim(),
-            day: selectedItem.day,
+            day: when.day,
             start_time: startTime,
             end_time: endTime,
             description: editDescription,
-            // event -> task: the task starts repeating from the event's week
-            // task -> event: the event lands in the week you are looking at
-            week_start: toType === "event" ? weekKey : selectedItem.week_start,
+            // the date field decides the week: an event lives in that week,
+            // a task starts repeating from it
+            week_start: when.weekStart,
         })
         .select()
         .single();
@@ -837,16 +936,27 @@ async function convertItem() {
         type: toType,
     };
 
+    const visible =
+        toType === "event"
+            ? when.weekStart === weekKey
+            : when.weekStart <= weekKey;
+
     if (toType === "event") {
         setTasks((previous) =>
             previous.filter((item) => item.id !== selectedItem.id)
         );
-        setEvents((previous) => [...previous, converted]);
+
+        if (visible) {
+            setEvents((previous) => [...previous, converted]);
+        }
     } else {
         setEvents((previous) =>
             previous.filter((item) => item.id !== selectedItem.id)
         );
-        setTasks((previous) => [...previous, converted]);
+
+        if (visible) {
+            setTasks((previous) => [...previous, converted]);
+        }
     }
 
     setSelectedItem(null);
@@ -1114,6 +1224,7 @@ async function deleteItems() {
             });
             setStartTime(target.start);
             setEndTime(target.end);
+            setEditDate(formatDMY(dateOfDay(viewedMonday, target.day)));
         }
 
         const { error } = await supabase
@@ -1252,6 +1363,25 @@ async function deleteItems() {
         upcomingOpen || (selectedItem !== null && deleteSelect == null);
 
     const editingNote = notes.find((note) => note.id === editingNoteId) || null;
+
+    // "1h 30m" next to the time inputs in the edit panel
+    const editDuration =
+        startTime && endTime ? minutes(endTime) - minutes(startTime) : 0;
+    const editDurationText =
+        editDuration > 0
+            ? [
+                  Math.floor(editDuration / 60) ? `${Math.floor(editDuration / 60)}h` : "",
+                  editDuration % 60 ? `${editDuration % 60}m` : "",
+              ]
+                  .filter(Boolean)
+                  .join(" ")
+            : "";
+
+    // weekday name of the date typed in the edit panel ("Thursday")
+    const editDateISO = parseDMY(editDate);
+    const editDateDay = editDateISO
+        ? days[getDayOfWeek(new Date(`${editDateISO}T00:00:00`))]
+        : "";
 
     const allItems = [...tasks, ...events].map((item) =>
         dragView && dragView.id === item.id
@@ -1566,6 +1696,7 @@ async function deleteItems() {
                                                 }
                                                 setSelectedItem(item);
                                                 setEditType(item.type);
+                                                setEditDate(formatDMY(dateOfDay(startOfWeek, item.day)));
                                                 setEdit(item.name);
                                                 setStartTime(item.start);
                                                 setEndTime(item.end);
@@ -1809,63 +1940,104 @@ async function deleteItems() {
                             {(selectedItem !== null && deleteSelect == null) ? (        
                                     <div className="edit-description-panel">
                                         <div className="edit-description-container">
-                                            <div className="edit-heading">
-                                            <p className="edit-item-info">
-                                                {days.indexOf(selectedItem.day) !== -1
-                                                    ? `${selectedItem.day}, ${getDateForDay(
-                                                        startOfWeek,
-                                                        days.indexOf(selectedItem.day)
-                                                    )}`
-                                                    : selectedItem.day}
-                                            </p>
-                                            <button
-                                                type="button"
-                                                className={`edit-badge edit-badge-button ${
-                                                    editType !== selectedItem.type ? "is-changed" : ""
-                                                }`}
-                                                title="Click to switch between task and event, then press Save"
-                                                onClick={() =>
-                                                    setEditType((previous) =>
-                                                        previous === "task" ? "event" : "task"
-                                                    )
-                                                }
-                                            >
-                                                {editType === "event" ? "Event" : "Task"} ⇄
-                                            </button>
+                                            <div className="edit-top-row">
+                                                <input
+                                                    id="edit-title"
+                                                    className="edit-title-input"
+                                                    aria-label="Title"
+                                                    value={edit}
+                                                    onChange={(e) => setEdit(e.target.value)}
+                                                    placeholder={editType === "event" ? "Event name" : "Task name"}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    className={`edit-badge edit-badge-button ${
+                                                        editType !== selectedItem.type ? "is-changed" : ""
+                                                    }`}
+                                                    title="Click to switch between task and event, then press Save"
+                                                    onClick={() =>
+                                                        setEditType((previous) =>
+                                                            previous === "task" ? "event" : "task"
+                                                        )
+                                                    }
+                                                >
+                                                    {editType === "event" ? "Event" : "Task"} ⇄
+                                                </button>
                                             </div>
-                                            <div className="form-row">
-                                                <label className="form-label-edit">
-                                                    <input
-                                                        type="time"
-                                                        value={startTime}
-                                                        onChange={(event) => setStartTime(event.target.value)}
-                                                    />
-                                                </label>
 
-                                                <label className="form-label-edit">
-                                                    <input
-                                                        type="time"
-                                                        value={endTime}
-                                                        onChange={(event) => setEndTime(event.target.value)}
-                                                    />
-                                                </label>
+                                            <div className="edit-meta-row">
+                                                <input
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    placeholder="dd.mm.yyyy"
+                                                    maxLength={10}
+                                                    aria-label="Date"
+                                                    className={`edit-date-input ${
+                                                        editDate.length === 10 && !editDateISO
+                                                            ? "is-invalid"
+                                                            : ""
+                                                    }`}
+                                                    value={editDate}
+                                                    onChange={(event) =>
+                                                        setEditDate(maskDMY(event.target.value))
+                                                    }
+                                                />
+                                                <button
+                                                    type="button"
+                                                    className="jump-calendar"
+                                                    aria-label="Pick from calendar"
+                                                    onClick={openEditDatePicker}
+                                                >
+                                                    📅
+                                                </button>
+                                                <input
+                                                    ref={editDatePickerRef}
+                                                    type="date"
+                                                    tabIndex={-1}
+                                                    aria-hidden="true"
+                                                    onChange={(event) => pickEditDate(event.target.value)}
+                                                    style={{
+                                                        position: "absolute",
+                                                        width: 0,
+                                                        height: 0,
+                                                        opacity: 0,
+                                                        pointerEvents: "none",
+                                                    }}
+                                                />
+                                                <span className="edit-date-day">{editDateDay}</span>
+                                                {editType === "task" && (
+                                                    <span
+                                                        className="edit-date-chip"
+                                                        title="Repeats every week, starting from this date"
+                                                    >
+                                                        ↻ weekly
+                                                    </span>
+                                                )}
                                             </div>
-                                            <label className="edit-label" htmlFor="edit-title">
-                                                Title
-                                            </label>
-                                            <input
-                                                id="edit-title"
-                                                className="edit-input-line"
-                                                value={edit}
-                                                onChange={(e) => setEdit(e.target.value)}
-                                                placeholder= {selectedItem.type === "event" ? "Event name" : "Task name"}
-                                            />
-                                            <label className="edit-label" htmlFor="edit-description">
-                                                Description
-                                            </label>
+
+                                            <div className="edit-time-row">
+                                                <input
+                                                    type="time"
+                                                    className="edit-time-input"
+                                                    aria-label="Start time"
+                                                    value={startTime}
+                                                    onChange={(event) => setStartTime(event.target.value)}
+                                                />
+                                                <span className="edit-time-arrow">→</span>
+                                                <input
+                                                    type="time"
+                                                    className="edit-time-input"
+                                                    aria-label="End time"
+                                                    value={endTime}
+                                                    onChange={(event) => setEndTime(event.target.value)}
+                                                />
+                                                <span className="edit-duration">{editDurationText}</span>
+                                            </div>
+
                                             <textarea
                                                 id="edit-description"
                                                 className="edit-description-input"
+                                                aria-label="Description"
                                                 value={editDescription}
                                                 onChange={(e) => setEditDescription(e.target.value)}
                                                 placeholder="Add details..."
@@ -1873,11 +2045,13 @@ async function deleteItems() {
 
                                             <div className="edit-actions">
                                                 <button
-                                                    className="edit-delete-button"
+                                                    className="delete-x"
                                                     type="button"
+                                                    aria-label="Delete"
+                                                    title="Delete"
                                                     onClick={deleteItem}
                                                 >
-                                                    Delete
+                                                    🗑
                                                 </button>
 
                                                 <div className="edit-actions-right">
@@ -1894,7 +2068,7 @@ async function deleteItems() {
                                                         type="button"
                                                         onClick={saveEdit}
                                                     >
-                                                        Save changes
+                                                        Save
                                                     </button>
                                                 </div>
                                             </div>

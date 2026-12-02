@@ -479,6 +479,11 @@ button {
     text-align: center;
     white-space: nowrap;
 }
+.edit-date-group { display: flex; flex-direction: column; gap: 4px; }
+.edit-date-row { display: flex; align-items: center; gap: 8px; }
+.edit-date-input { width: 110px; }
+.edit-date-day { font-size: 13px; opacity: 0.7; }
+.edit-date-hint { font-size: 11px; opacity: 0.55; }
 .edit-convert-button {
     align-self: flex-start;
     margin: 12px 0;
@@ -1052,7 +1057,7 @@ button {
     flex: 1;
     min-height: 0;
     min-width: 0;
-    padding: 14px;
+    padding: 12px;
     overflow-y: auto;
     border: 1px solid var(--line);
     border-radius: 14px;
@@ -1117,9 +1122,99 @@ button {
 }
 
 .edit-description-input {
-    min-height: 60px;
-    max-height: 100px;
-    resize: vertical;
+    flex: 1;
+    min-height: 44px;
+    max-height: none;
+    resize: none;
+}
+
+.edit-top-row,
+.edit-meta-row,
+.edit-time-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.edit-title-input {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    outline: none;
+    background: rgba(0, 0, 0, 0.35);
+    color: var(--text);
+    font-family: "Outfit", sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.edit-title-input:focus {
+    border-color: var(--amber);
+    box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+.edit-date-input,
+.edit-time-input {
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    outline: none;
+    background: rgba(0, 0, 0, 0.35);
+    color: var(--text);
+    color-scheme: dark;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.edit-date-input { width: 104px; }
+.edit-time-input { flex: 0 1 112px; min-width: 0; }
+
+.edit-date-input:focus,
+.edit-time-input:focus {
+    border-color: var(--amber);
+    box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+.edit-date-input.is-invalid {
+    outline: 2px solid var(--danger);
+}
+
+.edit-meta-row .jump-calendar {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+}
+
+.edit-date-day {
+    font-size: 12.5px;
+    opacity: 0.8;
+    white-space: nowrap;
+}
+
+.edit-date-chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: #d6d1ff;
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.edit-time-arrow { color: var(--muted); }
+.edit-duration { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+.edit-delete-icon {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    display: grid;
+    place-items: center;
 }
 
 .edit-actions {
