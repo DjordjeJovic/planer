@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@400;500;600&family=Caveat:wght@500;600&display=swap');
 
 :root {
     /* Base: deep ink */
@@ -1936,4 +1936,239 @@ button {
     background: var(--text);
     color: #0b0d14;
     font-weight: 600;
+}
+
+/* ---------- Sticky notes (desktop) ---------- */
+
+.sticky-menu-wrap {
+    position: relative;
+}
+
+@media (max-width: 700px) {
+    .sticky-menu-wrap {
+        display: none;
+    }
+}
+
+.sticky-popover {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 60;
+    width: 244px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    background: var(--surface-2);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+    animation: delete-modal-appear 0.2s ease-out;
+}
+
+.sticky-popover-title {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.sticky-pick-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sticky-pick,
+.sticky-swatch,
+.sticky-size {
+    border: 2px solid transparent;
+    transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.sticky-pick {
+    width: 38px;
+    height: 38px;
+    padding: 5px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.sticky-shape-icon {
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+    overflow: visible;
+}
+
+.sticky-swatch {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+}
+
+.sticky-size {
+    flex: 1;
+    padding: 6px 0;
+    border-radius: 9px;
+    background: var(--surface-3);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.sticky-pick:hover,
+.sticky-swatch:hover,
+.sticky-size:hover {
+    transform: translateY(-1px);
+}
+
+.sticky-pick.is-selected,
+.sticky-swatch.is-selected,
+.sticky-size.is-selected {
+    border-color: var(--accent);
+}
+
+.sticky-add {
+    padding: 10px 14px;
+    border-radius: 999px;
+    background: var(--text);
+    color: #0b0d14;
+    font-size: 12.5px;
+    font-weight: 600;
+    transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.sticky-add:hover:not(:disabled) {
+    transform: translateY(-1px);
+    filter: brightness(1.05);
+}
+
+.sticky-add:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.sticky-popover-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 11.5px;
+}
+
+.sticky-popover-foot button {
+    color: var(--muted);
+    font-size: 11.5px;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+
+.sticky-popover-foot button:hover {
+    color: var(--text);
+}
+
+/* the notes sit above the page; only the notes themselves catch the mouse */
+.sticky-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    pointer-events: none;
+}
+
+.sticky-note {
+    position: absolute;
+    pointer-events: auto;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+.sticky-note.is-editing {
+    cursor: text;
+}
+
+.sticky-shape {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.38));
+    transition: filter 0.15s ease;
+}
+
+/* lifted off the screen while you hold it */
+.sticky-note:active .sticky-shape {
+    filter: drop-shadow(0 18px 22px rgba(0, 0, 0, 0.5));
+    cursor: grabbing;
+}
+
+.sticky-text {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    color: #2b2a33;
+    font-family: "Caveat", cursive;
+    font-size: var(--sticky-font, 19px);
+    font-weight: 600;
+    line-height: 1.15;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.sticky-text span {
+    max-height: 100%;
+    white-space: pre-wrap;
+}
+
+.sticky-input {
+    width: 100%;
+    max-height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    resize: none;
+    overflow: hidden;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    text-align: center;
+}
+
+.sticky-input::placeholder {
+    color: rgba(43, 42, 51, 0.45);
+}
+
+.sticky-delete {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--danger);
+    color: #1d0509;
+    font-size: 15px;
+    line-height: 1;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.sticky-note:hover .sticky-delete {
+    opacity: 1;
+}
+
+.sticky-delete:hover {
+    transform: scale(1.12);
 }

@@ -32,6 +32,93 @@ const DEFAULT_LAYOUT = {
     swapPanels: false,  // edit/upcoming panel above Notes
 };
 
+// ---------------- sticky notes ----------------
+const STICKY_MAX = 12;          // notes on the page
+const STICKY_MAX_CHARS = 120;   // keeps them short, like a real sticky note
+
+const STICKY_COLORS = {
+    yellow: "#fff1a8",
+    pink: "#ffc4dd",
+    green: "#c9f2c7",
+    blue: "#c5e3ff",
+    orange: "#ffd6a8",
+};
+
+// width in px and font size of the handwriting
+const STICKY_SIZES = {
+    s: { width: 130, font: 15 },
+    m: { width: 170, font: 19 },
+    l: { width: 220, font: 25 },
+};
+
+// shape = drawn inside a 100x100 box that is stretched to the note's size,
+// ratio = height / width, inset = where the text may sit (top right bottom left)
+const STICKY_SHAPES = {
+    square: {
+        label: "Square",
+        ratio: 1,
+        inset: "11% 10%",
+        shape: <rect x="1" y="1" width="98" height="98" rx="2" />,
+    },
+    rounded: {
+        label: "Rounded",
+        ratio: 1,
+        inset: "13% 12%",
+        shape: <rect x="1" y="1" width="98" height="98" rx="22" />,
+    },
+    oval: {
+        label: "Oval",
+        ratio: 0.72,
+        inset: "17% 15%",
+        shape: <ellipse cx="50" cy="50" rx="49" ry="49" />,
+    },
+    circle: {
+        label: "Circle",
+        ratio: 1,
+        inset: "17% 17%",
+        shape: <circle cx="50" cy="50" r="49" />,
+    },
+    heart: {
+        label: "Heart",
+        ratio: 0.92,
+        inset: "20% 19% 30% 19%",
+        shape: (
+            <path d="M50 92 C 20 68 4 50 4 30 C 4 16 15 6 28 6 C 38 6 46 11 50 19 C 54 11 62 6 72 6 C 85 6 96 16 96 30 C 96 50 80 68 50 92 Z" />
+        ),
+    },
+};
+
+// small preview of a shape, used in the "new sticky note" menu
+function StickyShapeIcon({ shapeKey, color }) {
+    const definition = STICKY_SHAPES[shapeKey];
+
+    return (
+        <svg
+            className="sticky-shape-icon"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            style={{ aspectRatio: `1 / ${definition.ratio}` }}
+            aria-hidden="true"
+        >
+            <g fill={color}>{definition.shape}</g>
+        </svg>
+    );
+}
+
+function mapSticky(row) {
+    return {
+        id: row.id,
+        text: row.text,
+        color: row.color,
+        shape: row.shape,
+        size: row.size,
+        x: row.x,
+        y: row.y,
+        z: row.z,
+        tilt: row.tilt,
+    };
+}
+
 function snapShare(value, min, max) {
     return Math.max(min, Math.min(max, Math.round(value / 5) * 5));
 }
@@ -257,6 +344,15 @@ export default function PlanerPage() {
     const layoutRef = useRef(null);   // .planner-layout
     const sidebarRef = useRef(null);  // .planner-sidebar
     const layoutDragRef = useRef(null);
+
+    // sticky notes
+    const [stickies, setStickies] = useState([]);
+    const [stickyMenuOpen, setStickyMenuOpen] = useState(false);
+    const [stickyDraft, setStickyDraft] = useState({ shape: "square", color: "yellow", size: "m" });
+    const [editingSticky, setEditingSticky] = useState(null); // { id, text } while typing
+    const [stickiesHidden, setStickiesHidden] = useState(false);
+    const stickyMenuRef = useRef(null);
+    const stickyDragRef = useRef(null);
 
     // once: find the user and load the notes
     useEffect(() => {
@@ -1508,6 +1604,263 @@ async function deleteItems() {
     const notesStyle = isDesktop ? { order: layout.swapPanels ? 1 : 0 } : undefined;
     const editPanelStyle = isDesktop ? { order: layout.swapPanels ? -1 : 0 } : undefined;
 
+    // ---------------- sticky notes ----------------
+    // load them once the user is known
+    useEffect(() => {
+        if (!userId) {
+            return;
+        }
+
+        let cancelled = false;
+
+        async function loadStickies() {
+            const { data, error } = await supabase
+                .from("sticky_notes")
+                .select("*")
+                .eq("user_id", userId);
+
+            if (cancelled) {
+                return;
+            }
+
+            if (error) {
+                console.error("Greška pri učitavanju stikera:", error.message);
+                return;
+            }
+
+            setStickies(data.map(mapSticky));
+        }
+
+        loadStickies();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [userId]);
+
+    // "hide notes" is remembered in this browser
+    useEffect(() => {
+        try {
+            setStickiesHidden(localStorage.getItem("planner-stickies-hidden") === "1");
+        } catch (error) {
+            // storage blocked: notes simply start visible
+        }
+    }, []);
+
+    function toggleStickiesHidden() {
+        setStickiesHidden((hidden) => {
+            try {
+                localStorage.setItem("planner-stickies-hidden", hidden ? "0" : "1");
+            } catch (error) {
+                // ignore
+            }
+
+            return !hidden;
+        });
+    }
+
+    // close the sticky menu when clicking anywhere else
+    useEffect(() => {
+        function handleOutside(event) {
+            if (
+                stickyMenuRef.current &&
+                !stickyMenuRef.current.contains(event.target)
+            ) {
+                setStickyMenuOpen(false);
+            }
+        }
+
+        document.addEventListener("pointerdown", handleOutside);
+        return () => document.removeEventListener("pointerdown", handleOutside);
+    }, []);
+
+    async function saveStickyFields(id, fields) {
+        const { error } = await supabase
+            .from("sticky_notes")
+            .update(fields)
+            .eq("id", id)
+            .eq("user_id", userId);
+
+        if (error) {
+            console.error("Greška pri čuvanju stikera:", error.message);
+        }
+    }
+
+    async function addSticky() {
+        if (!userId || stickies.length >= STICKY_MAX) {
+            return;
+        }
+
+        const topZ = stickies.reduce((highest, note) => Math.max(highest, note.z), 0);
+
+        const { data, error } = await supabase
+            .from("sticky_notes")
+            .insert({
+                user_id: userId,
+                text: "",
+                color: stickyDraft.color,
+                shape: stickyDraft.shape,
+                size: stickyDraft.size,
+                x: 35 + Math.round(Math.random() * 10),   // near the middle, % of the screen
+                y: 25 + Math.round(Math.random() * 10),
+                z: topZ + 1,
+                tilt: Math.round((Math.random() * 6 - 3) * 2) / 2, // a slight tilt, like a real one
+            })
+            .select()
+            .single();
+
+        if (error) {
+            console.error("Greška pri pravljenju stikera:", error.message);
+            return;
+        }
+
+        setStickies((previous) => [...previous, mapSticky(data)]);
+        setEditingSticky({ id: data.id, text: "" });
+        setStickiesHidden(false);
+        setStickyMenuOpen(false);
+    }
+
+    async function deleteSticky(id) {
+        const { error } = await supabase
+            .from("sticky_notes")
+            .delete()
+            .eq("id", id)
+            .eq("user_id", userId);
+
+        if (error) {
+            console.error("Greška pri brisanju stikera:", error.message);
+            return;
+        }
+
+        setStickies((previous) => previous.filter((note) => note.id !== id));
+
+        if (editingSticky && editingSticky.id === id) {
+            setEditingSticky(null);
+        }
+    }
+
+    // typing finished (clicked elsewhere / Enter): an empty note disappears
+    async function finishStickyEdit() {
+        const editing = editingSticky;
+
+        if (!editing) {
+            return;
+        }
+
+        setEditingSticky(null);
+
+        const text = editing.text.trim();
+
+        if (!text) {
+            await deleteSticky(editing.id);
+            return;
+        }
+
+        setStickies((previous) =>
+            previous.map((note) => (note.id === editing.id ? { ...note, text } : note))
+        );
+        await saveStickyFields(editing.id, { text });
+    }
+
+    // press = bring to front, move a few pixels = drag, release without moving = edit
+    function handleStickyPointerDown(e, note) {
+        if (
+            e.button > 0 ||
+            (editingSticky && editingSticky.id === note.id) ||
+            e.target.closest(".sticky-delete")
+        ) {
+            return;
+        }
+
+        e.currentTarget.setPointerCapture(e.pointerId);
+
+        const topZ = stickies.reduce((highest, item) => Math.max(highest, item.z), 0);
+        const newZ = note.z >= topZ ? note.z : topZ + 1;
+
+        stickyDragRef.current = {
+            id: note.id,
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            noteX: note.x,
+            noteY: note.y,
+            moved: false,
+            zChanged: newZ !== note.z,
+        };
+
+        if (newZ !== note.z) {
+            setStickies((previous) =>
+                previous.map((item) => (item.id === note.id ? { ...item, z: newZ } : item))
+            );
+        }
+    }
+
+    function handleStickyPointerMove(e, note) {
+        const drag = stickyDragRef.current;
+
+        if (!drag || drag.id !== note.id || e.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+
+        if (!drag.moved && Math.hypot(dx, dy) < 5) {
+            return;
+        }
+
+        drag.moved = true;
+
+        // positions are percentages of the screen, so they survive other screen sizes
+        const size = STICKY_SIZES[note.size] || STICKY_SIZES.m;
+        const definition = STICKY_SHAPES[note.shape] || STICKY_SHAPES.square;
+        const maxX = Math.max(0, 100 - (size.width / window.innerWidth) * 100);
+        const maxY = Math.max(
+            0,
+            100 - ((size.width * definition.ratio) / window.innerHeight) * 100
+        );
+
+        const x = Math.min(maxX, Math.max(0, drag.noteX + (dx / window.innerWidth) * 100));
+        const y = Math.min(maxY, Math.max(0, drag.noteY + (dy / window.innerHeight) * 100));
+
+        setStickies((previous) =>
+            previous.map((item) =>
+                item.id === note.id
+                    ? { ...item, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }
+                    : item
+            )
+        );
+    }
+
+    function handleStickyPointerUp(e, note) {
+        const drag = stickyDragRef.current;
+
+        if (!drag || drag.id !== note.id || e.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        stickyDragRef.current = null;
+
+        const current = stickies.find((item) => item.id === note.id);
+
+        if (!current) {
+            return;
+        }
+
+        if (!drag.moved) {
+            // just a click: start typing
+            setEditingSticky({ id: note.id, text: current.text });
+
+            if (drag.zChanged) {
+                saveStickyFields(note.id, { z: current.z });
+            }
+
+            return;
+        }
+
+        saveStickyFields(note.id, { x: current.x, y: current.y, z: current.z });
+    }
+
     const rightPanelOpen =
         upcomingOpen || (selectedItem !== null && deleteSelect == null);
 
@@ -1798,6 +2151,98 @@ async function deleteItems() {
                         <span className="customize-icon">⚙</span>
                         <span className="customize-label">{customizing ? "Done" : "Layout"}</span>
                     </button>
+
+                    <div className="sticky-menu-wrap" ref={stickyMenuRef}>
+                        <button
+                            className={`customize-button ${stickyMenuOpen ? "is-active" : ""}`}
+                            type="button"
+                            title="Add a sticky note"
+                            onClick={() => setStickyMenuOpen((open) => !open)}
+                        >
+                            <span className="customize-icon">📌</span>
+                            <span className="customize-label">Sticky</span>
+                        </button>
+
+                        {stickyMenuOpen && (
+                            <div className="sticky-popover">
+                                <div className="sticky-popover-title">New sticky note</div>
+
+                                <div className="sticky-pick-row">
+                                    {Object.entries(STICKY_SHAPES).map(([key, definition]) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            title={definition.label}
+                                            className={`sticky-pick ${
+                                                stickyDraft.shape === key ? "is-selected" : ""
+                                            }`}
+                                            onClick={() =>
+                                                setStickyDraft((previous) => ({ ...previous, shape: key }))
+                                            }
+                                        >
+                                            <StickyShapeIcon
+                                                shapeKey={key}
+                                                color={STICKY_COLORS[stickyDraft.color]}
+                                            />
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <div className="sticky-pick-row">
+                                    {Object.entries(STICKY_COLORS).map(([key, color]) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            title={key}
+                                            aria-label={key}
+                                            className={`sticky-swatch ${
+                                                stickyDraft.color === key ? "is-selected" : ""
+                                            }`}
+                                            style={{ background: color }}
+                                            onClick={() =>
+                                                setStickyDraft((previous) => ({ ...previous, color: key }))
+                                            }
+                                        />
+                                    ))}
+                                </div>
+
+                                <div className="sticky-pick-row">
+                                    {Object.keys(STICKY_SIZES).map((key) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            className={`sticky-size ${
+                                                stickyDraft.size === key ? "is-selected" : ""
+                                            }`}
+                                            onClick={() =>
+                                                setStickyDraft((previous) => ({ ...previous, size: key }))
+                                            }
+                                        >
+                                            {key.toUpperCase()}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <button
+                                    type="button"
+                                    className="sticky-add"
+                                    disabled={stickies.length >= STICKY_MAX}
+                                    onClick={addSticky}
+                                >
+                                    Add note
+                                </button>
+
+                                <div className="sticky-popover-foot">
+                                    <span>
+                                        {stickies.length}/{STICKY_MAX}
+                                    </span>
+                                    <button type="button" onClick={toggleStickiesHidden}>
+                                        {stickiesHidden ? "Show notes" : "Hide notes"}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </header>
             <div
@@ -2333,6 +2778,99 @@ async function deleteItems() {
                     >
                         ✔ Done
                     </button>
+                </div>
+            )}
+            {isDesktop && !stickiesHidden && (
+                <div className="sticky-layer">
+                    {stickies.map((note) => {
+                        const size = STICKY_SIZES[note.size] || STICKY_SIZES.m;
+                        const definition = STICKY_SHAPES[note.shape] || STICKY_SHAPES.square;
+                        const width = size.width;
+                        const height = Math.round(width * definition.ratio);
+                        const isEditing = editingSticky && editingSticky.id === note.id;
+
+                        return (
+                            <div
+                                key={note.id}
+                                className={`sticky-note ${isEditing ? "is-editing" : ""}`}
+                                style={{
+                                    width,
+                                    height,
+                                    // never leaves the screen, even on a smaller window
+                                    left: `min(${note.x}vw, calc(100vw - ${width}px))`,
+                                    top: `min(${note.y}vh, calc(100vh - ${height}px))`,
+                                    zIndex: note.z,
+                                    transform: `rotate(${note.tilt}deg)`,
+                                    "--sticky-font": `${size.font}px`,
+                                }}
+                                onPointerDown={(e) => handleStickyPointerDown(e, note)}
+                                onPointerMove={(e) => handleStickyPointerMove(e, note)}
+                                onPointerUp={(e) => handleStickyPointerUp(e, note)}
+                                onPointerCancel={() => {
+                                    stickyDragRef.current = null;
+                                }}
+                            >
+                                <svg
+                                    className="sticky-shape"
+                                    viewBox="0 0 100 100"
+                                    preserveAspectRatio="none"
+                                    aria-hidden="true"
+                                >
+                                    <g fill={STICKY_COLORS[note.color] || STICKY_COLORS.yellow}>
+                                        {definition.shape}
+                                    </g>
+                                </svg>
+
+                                <div className="sticky-text" style={{ inset: definition.inset }}>
+                                    {isEditing ? (
+                                        <textarea
+                                            className="sticky-input"
+                                            autoFocus
+                                            rows={1}
+                                            maxLength={STICKY_MAX_CHARS}
+                                            value={editingSticky.text}
+                                            placeholder="Write something..."
+                                            ref={(element) => {
+                                                // grows with the text, so it stays centered
+                                                if (element) {
+                                                    element.style.height = "auto";
+                                                    element.style.height = `${element.scrollHeight}px`;
+                                                }
+                                            }}
+                                            onFocus={(e) =>
+                                                e.target.setSelectionRange(
+                                                    e.target.value.length,
+                                                    e.target.value.length
+                                                )
+                                            }
+                                            onChange={(e) =>
+                                                setEditingSticky({ id: note.id, text: e.target.value })
+                                            }
+                                            onKeyDown={(e) => {
+                                                if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") {
+                                                    e.preventDefault();
+                                                    e.target.blur();
+                                                }
+                                            }}
+                                            onBlur={finishStickyEdit}
+                                        />
+                                    ) : (
+                                        <span>{note.text}</span>
+                                    )}
+                                </div>
+
+                                <button
+                                    type="button"
+                                    className="sticky-delete"
+                                    aria-label="Delete sticky note"
+                                    title="Delete"
+                                    onClick={() => deleteSticky(note.id)}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                        );
+                    })}
                 </div>
             )}
             {dragGhost &&
