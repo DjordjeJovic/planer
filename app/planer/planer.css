@@ -1780,3 +1780,160 @@ button {
         grid-template-rows: minmax(220px, 3fr) minmax(200px, 2fr);
     }
 }
+/* ---------- Customizable layout (desktop) ---------- */
+
+.customize-button {
+    min-height: 34px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.customize-button:hover {
+    background: var(--surface-3);
+    transform: translateY(-1px);
+}
+
+.customize-button.is-active {
+    border-color: transparent;
+    background: var(--text);
+    color: #0b0d14;
+}
+
+/* on phones the layout is fixed */
+@media (max-width: 700px) {
+    .customize-button {
+        display: none;
+    }
+}
+
+/* panels get a dashed outline while customizing */
+.planner-layout.is-customizing .planner-scroll,
+.planner-layout.is-customizing .notes-panel,
+.planner-layout.is-customizing .down-right-panel {
+    outline: 1px dashed var(--accent-line);
+    outline-offset: 3px;
+}
+
+.layout-handle {
+    position: absolute;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+}
+
+/* the line between the table and the sidebar */
+.layout-handle-column {
+    top: 0;
+    bottom: 0;
+    width: 16px;
+    cursor: col-resize;
+}
+
+.layout-handle-column.on-left { left: -16px; }
+.layout-handle-column.on-right { right: -16px; }
+
+/* the line between the two sidebar panels */
+.layout-handle-row {
+    left: 0;
+    right: 0;
+    height: 16px;
+    transform: translateY(-50%);
+    cursor: row-resize;
+}
+
+.layout-handle-grip {
+    border-radius: 999px;
+    background: var(--accent);
+    opacity: 0.55;
+    box-shadow: 0 0 12px var(--accent);
+    transition: opacity 0.15s ease;
+}
+
+.layout-handle-column .layout-handle-grip { width: 4px; height: 56px; }
+.layout-handle-row .layout-handle-grip { height: 4px; width: 56px; }
+
+.layout-handle:hover .layout-handle-grip,
+.layout-handle:active .layout-handle-grip {
+    opacity: 1;
+}
+
+/* the percentage shows up while you hover or drag */
+.layout-handle-value {
+    position: absolute;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    border: 1px solid var(--accent-line);
+    color: #d6d1ff;
+    font-family: "Outfit", sans-serif;
+    font-size: 10.5px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+}
+
+.layout-handle:hover .layout-handle-value,
+.layout-handle:active .layout-handle-value {
+    opacity: 1;
+}
+
+.layout-handle-column .layout-handle-value { top: 8px; }
+.layout-handle-row .layout-handle-value { right: 8px; }
+
+.layout-toolbar {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    z-index: 60;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px 8px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface-2);
+    box-shadow: 0 16px 50px rgba(0, 0, 0, 0.55);
+    animation: delete-modal-appear 0.2s ease-out;
+}
+
+.layout-toolbar-hint {
+    margin-right: 4px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.layout-toolbar button {
+    padding: 8px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface-3);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.layout-toolbar button:hover {
+    background: #232840;
+    transform: translateY(-1px);
+}
+
+.layout-toolbar .layout-done {
+    border-color: transparent;
+    background: var(--text);
+    color: #0b0d14;
+    font-weight: 600;
+}

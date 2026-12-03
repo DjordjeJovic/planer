@@ -23,6 +23,37 @@ const hours = Array.from({ length: 24 }, (_, index) => index);
 const DRAG_SNAP = 15;      // minutes: the block snaps to 15-minute steps
 const LONG_PRESS_MS = 350; // touch screens: hold this long before a drag starts
 
+// customizable layout (desktop only). Shares are percentages and snap to steps of 5.
+const LAYOUT_KEY = "planner-layout";
+const DEFAULT_LAYOUT = {
+    sidebarShare: 30,   // width of the sidebar next to the table (20-45)
+    topShare: 55,       // height of the upper sidebar panel (25-75)
+    sidebarLeft: false, // sidebar on the left instead of the right
+    swapPanels: false,  // edit/upcoming panel above Notes
+};
+
+function snapShare(value, min, max) {
+    return Math.max(min, Math.min(max, Math.round(value / 5) * 5));
+}
+
+// never trust what comes out of localStorage
+function sanitizeLayout(saved) {
+    const next = { ...DEFAULT_LAYOUT };
+
+    if (saved && typeof saved === "object") {
+        if (Number.isFinite(saved.sidebarShare)) {
+            next.sidebarShare = snapShare(saved.sidebarShare, 20, 45);
+        }
+        if (Number.isFinite(saved.topShare)) {
+            next.topShare = snapShare(saved.topShare, 25, 75);
+        }
+        next.sidebarLeft = saved.sidebarLeft === true;
+        next.swapPanels = saved.swapPanels === true;
+    }
+
+    return next;
+}
+
 function formatTime(time) {
     const [hour, minute] = time.split(":").map(Number);
     const suffix = hour >= 12 ? "PM" : "AM";
@@ -217,6 +248,15 @@ export default function PlanerPage() {
     const [dragView, setDragView] = useState(null); // { id, day, start, end } = the slot it will snap into
     const [dragGhost, setDragGhost] = useState(null); // { item } = the copy that follows the pointer
     const ghostRef = useRef(null);
+
+    // customizable layout
+    const [customizing, setCustomizing] = useState(false);
+    const [layout, setLayout] = useState(DEFAULT_LAYOUT);
+    const [layoutLoaded, setLayoutLoaded] = useState(false);
+    const [isDesktop, setIsDesktop] = useState(false);
+    const layoutRef = useRef(null);   // .planner-layout
+    const sidebarRef = useRef(null);  // .planner-sidebar
+    const layoutDragRef = useRef(null);
 
     // once: find the user and load the notes
     useEffect(() => {
@@ -1359,6 +1399,115 @@ async function deleteItems() {
         return () => box.removeEventListener("touchmove", blockScroll);
     }, []);
 
+    // ---------------- customizable layout ----------------
+    // the layout only applies on desktop; phones keep their own design
+    useEffect(() => {
+        const query = window.matchMedia("(min-width: 701px)");
+
+        function update() {
+            setIsDesktop(query.matches);
+        }
+
+        update();
+        query.addEventListener("change", update);
+        return () => query.removeEventListener("change", update);
+    }, []);
+
+    // load the saved layout once
+    useEffect(() => {
+        try {
+            const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY));
+
+            if (saved) {
+                setLayout(sanitizeLayout(saved));
+            }
+        } catch (error) {
+            // no saved layout, or storage is blocked: keep the default
+        }
+
+        setLayoutLoaded(true);
+    }, []);
+
+    // save it whenever it changes
+    useEffect(() => {
+        if (!layoutLoaded) {
+            return;
+        }
+
+        try {
+            localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+        } catch (error) {
+            // storage blocked: the layout just will not be remembered
+        }
+    }, [layout, layoutLoaded]);
+
+    function gapOf(element, property) {
+        return parseFloat(getComputedStyle(element)[property]) || 0;
+    }
+
+    function startLayoutDrag(e, kind) {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        layoutDragRef.current = { kind, pointerId: e.pointerId };
+    }
+
+    function moveLayoutDrag(e) {
+        const drag = layoutDragRef.current;
+
+        if (!drag || e.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        if (drag.kind === "column") {
+            // table | sidebar: the line sits in the middle of the gap
+            const box = layoutRef.current.getBoundingClientRect();
+            const gap = gapOf(layoutRef.current, "columnGap");
+            const fromEdge = layout.sidebarLeft
+                ? e.clientX - box.left
+                : box.right - e.clientX;
+            const raw = ((fromEdge - gap / 2) / (box.width - gap)) * 100;
+
+            setLayout((previous) => ({
+                ...previous,
+                sidebarShare: snapShare(raw, 20, 45),
+            }));
+        } else {
+            // upper panel | lower panel
+            const box = sidebarRef.current.getBoundingClientRect();
+            const gap = gapOf(sidebarRef.current, "rowGap");
+            const raw = ((e.clientY - box.top - gap / 2) / (box.height - gap)) * 100;
+
+            setLayout((previous) => ({
+                ...previous,
+                topShare: snapShare(raw, 25, 75),
+            }));
+        }
+    }
+
+    function endLayoutDrag() {
+        layoutDragRef.current = null;
+    }
+
+    // inline styles, desktop only (so the phone layout is never touched)
+    const layoutStyle = isDesktop
+        ? {
+              gridTemplateColumns: layout.sidebarLeft
+                  ? `minmax(0, ${layout.sidebarShare}fr) minmax(0, ${100 - layout.sidebarShare}fr)`
+                  : `minmax(0, ${100 - layout.sidebarShare}fr) minmax(0, ${layout.sidebarShare}fr)`,
+          }
+        : undefined;
+
+    const sidebarStyle = isDesktop
+        ? {
+              gridTemplateRows: `minmax(0, ${layout.topShare}fr) minmax(0, ${100 - layout.topShare}fr)`,
+              order: layout.sidebarLeft ? -1 : 0,
+              position: "relative",
+          }
+        : undefined;
+
+    const notesStyle = isDesktop ? { order: layout.swapPanels ? 1 : 0 } : undefined;
+    const editPanelStyle = isDesktop ? { order: layout.swapPanels ? -1 : 0 } : undefined;
+
     const rightPanelOpen =
         upcomingOpen || (selectedItem !== null && deleteSelect == null);
 
@@ -1639,9 +1788,23 @@ async function deleteItems() {
                     >
                         +
                     </button>
+
+                    <button
+                        className={`customize-button ${customizing ? "is-active" : ""}`}
+                        type="button"
+                        title="Resize and arrange the panels"
+                        onClick={() => setCustomizing((open) => !open)}
+                    >
+                        <span className="customize-icon">⚙</span>
+                        <span className="customize-label">{customizing ? "Done" : "Layout"}</span>
+                    </button>
                 </div>
             </header>
-            <div className="planner-layout">
+            <div
+                className={`planner-layout ${customizing && isDesktop ? "is-customizing" : ""}`}
+                ref={layoutRef}
+                style={layoutStyle}
+            >
                 <div className="planner-scroll" ref={scrollRef}>
                 <section className="planner-table-wrapper">
                     <div className="schedule">
@@ -1837,8 +2000,39 @@ async function deleteItems() {
                     </div>
                 </section>
                 </div>
-                <aside className="planner-sidebar">
-                    <section className={`notes-panel ${notesOpen ? "is-open" : ""}`}>
+                <aside className="planner-sidebar" ref={sidebarRef} style={sidebarStyle}>
+                    {customizing && isDesktop && (
+                        <>
+                            <div
+                                className={`layout-handle layout-handle-column ${
+                                    layout.sidebarLeft ? "on-right" : "on-left"
+                                }`}
+                                title="Drag to resize the sidebar"
+                                onPointerDown={(e) => startLayoutDrag(e, "column")}
+                                onPointerMove={moveLayoutDrag}
+                                onPointerUp={endLayoutDrag}
+                                onPointerCancel={endLayoutDrag}
+                            >
+                                <span className="layout-handle-grip" />
+                                <span className="layout-handle-value">{layout.sidebarShare}%</span>
+                            </div>
+                            <div
+                                className="layout-handle layout-handle-row"
+                                style={{
+                                    top: `calc((100% - 16px) * ${layout.topShare / 100} + 8px)`,
+                                }}
+                                title="Drag to resize the panels"
+                                onPointerDown={(e) => startLayoutDrag(e, "row")}
+                                onPointerMove={moveLayoutDrag}
+                                onPointerUp={endLayoutDrag}
+                                onPointerCancel={endLayoutDrag}
+                            >
+                                <span className="layout-handle-grip" />
+                                <span className="layout-handle-value">{layout.topShare}%</span>
+                            </div>
+                        </>
+                    )}
+                    <section className={`notes-panel ${notesOpen ? "is-open" : ""}`} style={notesStyle}>
                         <button
                             className="drawer-close"
                             type="button"
@@ -1929,7 +2123,7 @@ async function deleteItems() {
                             </>
                         )}
                     </section>
-                    <section className={`down-right-panel ${rightPanelOpen ? "is-open" : ""}`}>
+                    <section className={`down-right-panel ${rightPanelOpen ? "is-open" : ""}`} style={editPanelStyle}>
                             <button
                                 className="drawer-close"
                                 type="button"
@@ -2104,6 +2298,43 @@ async function deleteItems() {
                     </button>
                 </div>
             </div>
+            {customizing && isDesktop && (
+                <div className="layout-toolbar">
+                    <span className="layout-toolbar-hint">Drag the lines to resize</span>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setLayout((previous) => ({
+                                ...previous,
+                                sidebarLeft: !previous.sidebarLeft,
+                            }))
+                        }
+                    >
+                        ⇄ Sidebar side
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setLayout((previous) => ({
+                                ...previous,
+                                swapPanels: !previous.swapPanels,
+                            }))
+                        }
+                    >
+                        ⇅ Swap panels
+                    </button>
+                    <button type="button" onClick={() => setLayout(DEFAULT_LAYOUT)}>
+                        Reset
+                    </button>
+                    <button
+                        type="button"
+                        className="layout-done"
+                        onClick={() => setCustomizing(false)}
+                    >
+                        ✔ Done
+                    </button>
+                </div>
+            )}
             {dragGhost &&
                 dragRef.current &&
                 createPortal(
