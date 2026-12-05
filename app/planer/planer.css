@@ -2172,3 +2172,331 @@ button {
 .sticky-delete:hover {
     transform: scale(1.12);
 }
+/* ================= Paper sticky notes ================= */
+
+/* The note box (.sticky-note) is NOT rotated: the shadow is drawn on it, so the light
+   always comes from the same direction no matter how the paper is tilted.
+   Only .sticky-body is rotated (inline, from the saved tilt). */
+.sticky-note {
+    --lift: 0;
+    transition: filter 0.22s ease;
+    filter:
+        drop-shadow(0 calc(0.5px + var(--lift) * 0.5px) calc(0.5px + var(--lift) * 0.5px) rgba(40, 28, 10, 0.32))
+        drop-shadow(0 calc(2px + var(--lift) * 3px) calc(3px + var(--lift) * 4px) rgba(40, 28, 10, 0.2))
+        drop-shadow(0 calc(7px + var(--lift) * 9px) calc(10px + var(--lift) * 12px) rgba(40, 28, 10, 0.16));
+}
+
+.sticky-note:hover {
+    --lift: 1;
+}
+
+.sticky-note.is-dragging {
+    --lift: 2.2;
+    cursor: grabbing;
+}
+
+.sticky-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transition: translate 0.22s ease, scale 0.22s ease;
+}
+
+/* lift uses the separate translate / scale properties, so the saved rotation is untouched */
+.sticky-note:hover .sticky-body {
+    translate: 0 -2px;
+    scale: 1.015;
+}
+
+.sticky-note.is-dragging .sticky-body {
+    translate: 0 -5px;
+    scale: 1.04;
+}
+
+.sticky-note.is-dragging .sticky-body,
+.sticky-note.is-dragging {
+    transition-duration: 0.12s;
+}
+
+/* the old single shadow and :active rule are replaced by the layers above */
+.sticky-shape {
+    filter: none;
+    transition: none;
+}
+
+.sticky-note:active .sticky-shape {
+    filter: none;
+}
+
+.sticky-layer {
+    transition: opacity 0.3s ease;
+}
+
+.sticky-layer.is-away {
+    opacity: 0;
+}
+
+.sticky-layer.is-away .sticky-note {
+    pointer-events: none;
+}
+
+.sticky-text {
+    color: #34303a;
+    text-shadow: 0 0 0.5px rgba(52, 48, 58, 0.35);
+}
+
+/* ================= Flipping table ================= */
+
+.flip-scene {
+    min-width: 0;
+    min-height: 0;
+    perspective: 2400px;
+}
+
+.flip-card {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+    transition: transform 0.85s cubic-bezier(0.45, 0.05, 0.25, 1);
+}
+
+.flip-scene.is-flipped .flip-card {
+    transform: rotateY(180deg);
+}
+
+.flip-face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.flip-front > .planner-scroll {
+    flex: 1;
+}
+
+.flip-back {
+    transform: rotateY(180deg);
+}
+
+/* the side that faces away must not catch clicks */
+.flip-scene.is-flipped .flip-front,
+.flip-scene:not(.is-flipped) .flip-back {
+    pointer-events: none;
+}
+
+/* phones: no flip, the table behaves exactly as before */
+@media (max-width: 700px) {
+    .flip-scene,
+    .flip-card,
+    .flip-front {
+        display: contents;
+    }
+
+    .flip-back {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .flip-card {
+        transition-duration: 0.01s;
+    }
+}
+
+/* ================= Private board ================= */
+
+.board {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.board-toolbar {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 34px;
+}
+
+.board-title {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.board-notice {
+    color: var(--danger);
+    font-size: 12px;
+}
+
+.board-actions {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+}
+
+.board-actions .customize-button:disabled {
+    opacity: 0.5;
+    cursor: progress;
+}
+
+/* wooden frame */
+.board-frame {
+    flex: 1;
+    min-height: 0;
+    padding: 12px;
+    border-radius: 16px;
+    background:
+        repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.06) 0 2px, transparent 2px 7px),
+        linear-gradient(145deg, #8a5a33, #5d3a1f 55%, #7a4d2a);
+    box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.18) inset,
+        0 -2px 6px rgba(0, 0, 0, 0.45) inset,
+        0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+/* cork */
+.board-surface {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: 8px;
+    background-color: #c0925f;
+    background-image:
+        radial-gradient(ellipse at 50% 40%, rgba(255, 236, 200, 0.18), transparent 70%),
+        url("data:image/svg+xml;utf8,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%27300%27%20height=%27300%27%3E%3Cfilter%20id=%27a%27%20x=%270%27%20y=%270%27%20width=%27100%25%27%20height=%27100%25%27%3E%3CfeTurbulence%20type=%27fractalNoise%27%20baseFrequency=%270.035%27%20numOctaves=%273%27%20seed=%274%27%20stitchTiles=%27stitch%27/%3E%3CfeColorMatrix%20values=%270%200%200%200%200.35%20%200%200%200%200%200.2%20%200%200%200%200%200.08%20%200%200%200%201.1%20-0.35%27/%3E%3C/filter%3E%3Cfilter%20id=%27b%27%20x=%270%27%20y=%270%27%20width=%27100%25%27%20height=%27100%25%27%3E%3CfeTurbulence%20type=%27fractalNoise%27%20baseFrequency=%270.9%27%20numOctaves=%272%27%20seed=%279%27%20stitchTiles=%27stitch%27/%3E%3CfeColorMatrix%20values=%270%200%200%200%200.25%20%200%200%200%200%200.13%20%200%200%200%200%200.04%20%200%200%200%201.6%20-0.6%27/%3E%3C/filter%3E%3Cfilter%20id=%27c%27%20x=%270%27%20y=%270%27%20width=%27100%25%27%20height=%27100%25%27%3E%3CfeTurbulence%20type=%27fractalNoise%27%20baseFrequency=%270.25%27%20numOctaves=%272%27%20seed=%272%27%20stitchTiles=%27stitch%27/%3E%3CfeColorMatrix%20values=%270%200%200%200%200.93%20%200%200%200%200%200.75%20%200%200%200%200%200.5%20%200%200%200%202.2%20-1.15%27/%3E%3C/filter%3E%3Crect%20width=%27300%27%20height=%27300%27%20fill=%27%23c0925f%27/%3E%3Crect%20width=%27300%27%20height=%27300%27%20filter=%27url%28%23a%29%27/%3E%3Crect%20width=%27300%27%20height=%27300%27%20filter=%27url%28%23c%29%27/%3E%3Crect%20width=%27300%27%20height=%27300%27%20filter=%27url%28%23b%29%27/%3E%3C/svg%3E");
+    background-size: auto, 300px 300px;
+    box-shadow:
+        0 3px 14px rgba(0, 0, 0, 0.55) inset,
+        0 0 0 1px rgba(0, 0, 0, 0.35) inset;
+}
+
+.board-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 24px;
+    color: rgba(70, 42, 16, 0.65);
+    font-family: "Caveat", cursive;
+    font-size: 26px;
+    text-align: center;
+    pointer-events: none;
+}
+
+.board-empty small {
+    font-family: "Outfit", sans-serif;
+    font-size: 12px;
+}
+
+/* the pin sits above the paper, so a few pixels of it stick out */
+.board-pin {
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    z-index: 3;
+    width: 15px;
+    height: 15px;
+    margin-left: -7.5px;
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle at 35% 30%, #fff9, transparent 38%), var(--pin, #e5484d);
+    box-shadow:
+        0 0 0 0.5px rgba(0, 0, 0, 0.35),
+        1px 3px 3px rgba(0, 0, 0, 0.4);
+}
+
+.sticky-note.board-item {
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+.sticky-note.board-item.is-editing {
+    cursor: text;
+}
+
+/* pictures: a printed photo with a white border */
+.photo-frame {
+    position: absolute;
+    inset: 0;
+    padding: 7% 7% 20%;
+    background: linear-gradient(160deg, #fbfaf6, #ece9e0);
+    border-radius: 2px;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.15);
+}
+
+.photo-frame img,
+.photo-missing {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+    background: #cfc9bb;
+    color: #7a7466;
+    text-align: center;
+    -webkit-user-drag: none;
+}
+
+.photo-size {
+    position: absolute;
+    top: -8px;
+    left: -8px;
+    z-index: 4;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--surface-3);
+    color: var(--text);
+    font-size: 12px;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.sticky-note:hover .photo-size {
+    opacity: 1;
+}
+
+.photo-size:hover {
+    transform: scale(1.12);
+}
+
+.board-item .sticky-delete {
+    z-index: 4;
+}
+
+/* Firefox does not always hide the back of a turned face (sticky headers and
+   blocks stay visible). So the side facing away is also hidden outright, switched
+   at the half-way point of the flip, when the table is edge-on and nobody can see it. */
+.flip-front,
+.flip-back {
+    transition: visibility 0s linear 0.42s;
+}
+
+.flip-scene.is-flipped .flip-front,
+.flip-scene:not(.is-flipped) .flip-back {
+    visibility: hidden;
+}
+.day-header {
+    background: #07080d;
+    backdrop-filter: none;
+}
