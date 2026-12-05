@@ -2496,7 +2496,25 @@ button {
 .flip-scene:not(.is-flipped) .flip-back {
     visibility: hidden;
 }
+
+/* The table now sits inside the flipping card, where the blur behind the sticky header
+   no longer works - so the header must be solid, or the hour labels show through it. */
 .day-header {
     background: #07080d;
     backdrop-filter: none;
+}
+
+/* Board: the toolbar (and its "new note" menu) always stays above the notes.
+   The cork gets its own stacking context, so a note's z-index can never climb out of it. */
+.board-toolbar {
+    z-index: 50;
+}
+
+.board-frame {
+    position: relative;
+    z-index: 1;
+}
+
+.board-surface {
+    isolation: isolate;
 }

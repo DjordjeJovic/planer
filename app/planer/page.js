@@ -58,6 +58,7 @@ const STICKY_SHAPES = {
     square: {
         label: "Square",
         ratio: 1,
+        scale: 1.15,
         inset: "11% 10%",
         curl: true, // only this shape has a corner that can lift
         shape: <rect x="1" y="1" width="98" height="98" rx="1.5" />,
@@ -65,27 +66,31 @@ const STICKY_SHAPES = {
     rounded: {
         label: "Rounded",
         ratio: 1,
+        scale: 1.15,
         inset: "13% 12%",
         shape: <rect x="1" y="1" width="98" height="98" rx="9" />,
     },
     oval: {
         label: "Oval",
         ratio: 0.72,
+        scale: 1.15,
         inset: "17% 15%",
         shape: <ellipse cx="50" cy="50" rx="49" ry="49" />,
     },
     circle: {
         label: "Circle",
         ratio: 1,
+        scale: 1.15,
         inset: "17% 17%",
         shape: <circle cx="50" cy="50" r="49" />,
     },
     heart: {
         label: "Heart",
         ratio: 0.92,
+        scale: 1.3, // the heart now fills its box, so it needs less of a boost
         inset: "20% 19% 30% 19%",
         shape: (
-            <path d="M50 92 C 20 68 4 50 4 30 C 4 16 15 6 28 6 C 38 6 46 11 50 19 C 54 11 62 6 72 6 C 85 6 96 16 96 30 C 96 50 80 68 50 92 Z" />
+            <path transform="matrix(1.065 0 0 1.1395 -3.26 -5.84)" d="M50 92 C 20 68 4 50 4 30 C 4 16 15 6 28 6 C 38 6 46 11 50 19 C 54 11 62 6 72 6 C 85 6 96 16 96 30 C 96 50 80 68 50 92 Z" />
         ),
     },
 };
@@ -105,6 +110,14 @@ function StickyShapeIcon({ shapeKey, color }) {
             <g fill={color}>{definition.shape}</g>
         </svg>
     );
+}
+
+// width of a note in px: the chosen size, times a small boost per shape
+function stickyWidth(sizeKey, shapeKey) {
+    const size = STICKY_SIZES[sizeKey] || STICKY_SIZES.m;
+    const definition = STICKY_SHAPES[shapeKey] || STICKY_SHAPES.square;
+
+    return Math.round(size.width * (definition.scale || 1));
 }
 
 function mapSticky(row) {
@@ -225,7 +238,7 @@ function StickyPaper({ shapeKey, color, seed }) {
 
 // everything that is INSIDE a note: paper, (pin), text / textarea, delete button.
 // The parent decides where the note is and what happens when you press it.
-function StickyFace({ note, isEditing, draftText, onDraftChange, onFinish, onDelete, pinned }) {
+function StickyFace({ note, isEditing, draftText, onDraftChange, onFinish, onDelete, onResize, pinned }) {
     const size = STICKY_SIZES[note.size] || STICKY_SIZES.m;
     const definition = STICKY_SHAPES[note.shape] || STICKY_SHAPES.square;
 
@@ -279,6 +292,18 @@ function StickyFace({ note, isEditing, draftText, onDraftChange, onFinish, onDel
                 )}
             </div>
 
+            {onResize && (
+                <button
+                    type="button"
+                    className="photo-size"
+                    title="Change size"
+                    aria-label="Change note size"
+                    onClick={onResize}
+                >
+                    ⤢
+                </button>
+            )}
+
             <button
                 type="button"
                 className="sticky-delete"
@@ -323,7 +348,7 @@ function boardDims(item) {
         return { width, height: Math.round(width * BOARD_PHOTO_RATIO) };
     }
 
-    const width = (STICKY_SIZES[item.size] || STICKY_SIZES.m).width;
+    const width = stickyWidth(item.size, item.shape);
     const definition = STICKY_SHAPES[item.shape] || STICKY_SHAPES.square;
     return { width, height: Math.round(width * definition.ratio) };
 }
@@ -926,6 +951,7 @@ function PrivateBoard({ supabase, userId, open, onClose }) {
                                         onDraftChange={(text) => setEditing({ id: item.id, text })}
                                         onFinish={finishEdit}
                                         onDelete={() => deleteItem(item)}
+                                        onResize={() => cyclePhotoSize(item)}
                                     />
                                 )}
                             </div>
@@ -2561,6 +2587,17 @@ async function deleteItems() {
         }
     }
 
+    // the resize button: S -> M -> L -> S
+    function cycleStickySize(note) {
+        const order = ["s", "m", "l"];
+        const next = order[(order.indexOf(note.size) + 1) % order.length];
+
+        setStickies((previous) =>
+            previous.map((item) => (item.id === note.id ? { ...item, size: next } : item))
+        );
+        saveStickyFields(note.id, { size: next });
+    }
+
     // typing finished (clicked elsewhere / Enter): an empty note disappears
     async function finishStickyEdit() {
         const editing = editingSticky;
@@ -2589,7 +2626,7 @@ async function deleteItems() {
         if (
             e.button > 0 ||
             (editingSticky && editingSticky.id === note.id) ||
-            e.target.closest(".sticky-delete")
+            e.target.closest(".sticky-delete, .photo-size")
         ) {
             return;
         }
@@ -2638,12 +2675,12 @@ async function deleteItems() {
         drag.moved = true;
 
         // positions are percentages of the screen, so they survive other screen sizes
-        const size = STICKY_SIZES[note.size] || STICKY_SIZES.m;
         const definition = STICKY_SHAPES[note.shape] || STICKY_SHAPES.square;
-        const maxX = Math.max(0, 100 - (size.width / window.innerWidth) * 100);
+        const noteWidth = stickyWidth(note.size, note.shape);
+        const maxX = Math.max(0, 100 - (noteWidth / window.innerWidth) * 100);
         const maxY = Math.max(
             0,
-            100 - ((size.width * definition.ratio) / window.innerHeight) * 100
+            100 - ((noteWidth * definition.ratio) / window.innerHeight) * 100
         );
 
         const x = Math.min(maxX, Math.max(0, drag.noteX + (dx / window.innerWidth) * 100));
@@ -3692,9 +3729,8 @@ async function deleteItems() {
             {isDesktop && !stickiesHidden && (
                 <div className={`sticky-layer ${boardOpen ? "is-away" : ""}`}>
                     {stickies.map((note) => {
-                        const size = STICKY_SIZES[note.size] || STICKY_SIZES.m;
                         const definition = STICKY_SHAPES[note.shape] || STICKY_SHAPES.square;
-                        const width = size.width;
+                        const width = stickyWidth(note.size, note.shape);
                         const height = Math.round(width * definition.ratio);
                         const isEditing = editingSticky && editingSticky.id === note.id;
 
@@ -3727,6 +3763,7 @@ async function deleteItems() {
                                     onDraftChange={(text) => setEditingSticky({ id: note.id, text })}
                                     onFinish={finishStickyEdit}
                                     onDelete={() => deleteSticky(note.id)}
+                                    onResize={() => cycleStickySize(note)}
                                 />
                             </div>
                         );
