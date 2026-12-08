@@ -636,3 +636,11 @@
         display: none;
     }
 }
+/* ===== iPhone: keep the bar away from the rounded corners and the home bar ===== */
+@media (max-width: 700px) {
+    .planner-topbar {
+        padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+        padding-left: calc(10px + env(safe-area-inset-left, 0px));
+        padding-right: calc(10px + env(safe-area-inset-right, 0px));
+    }
+}
