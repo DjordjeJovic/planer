@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planner - offline</title>
+<style>
+  html,body{height:100%;margin:0;background:#07080d;color:#eef0f8;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  body{display:grid;place-items:center;text-align:center;padding:24px;
+    background:radial-gradient(ellipse 60% 50% at 8% -10%,rgba(139,124,255,.2),transparent 60%),#07080d}
+  .mark{width:14px;height:14px;margin:0 auto 22px;border-radius:4px;transform:rotate(45deg);
+    background:linear-gradient(135deg,#8b7cff,#ffb067);box-shadow:0 0 18px rgba(139,124,255,.7)}
+  h1{margin:0 0 8px;font-size:24px}
+  p{margin:0 0 22px;color:#8a90a6;line-height:1.5}
+  button{height:44px;padding:0 26px;border:0;border-radius:999px;background:#8b7cff;color:#0b0a1a;font-size:14px;font-weight:600}
+</style>
+</head>
+<body>
+  <main>
+    <div class="mark"></div>
+    <h1>You are offline</h1>
+    <p>Your planner needs an internet connection to load your schedule.<br>Check your connection and try again.</p>
+    <button onclick="location.reload()">Try again</button>
+  </main>
+</body>
+</html>
