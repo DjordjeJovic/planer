@@ -2518,3 +2518,88 @@ button {
 .board-surface {
     isolation: isolate;
 }
+
+/* Profile button (far right of the top bar) */
+.profile-wrap {
+    position: relative;
+    order: 99; /* always the last item, even after Add Event / Add Task (they use order too) */
+    margin-left: 4px;
+}
+
+.profile-button {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--amber));
+    color: #0b0a1a;
+    font-size: 14px;
+    font-weight: 700;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.profile-button:hover,
+.profile-button.is-active {
+    transform: translateY(-1px);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.profile-popover {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 60;
+    min-width: 190px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    background: var(--surface-2);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+    animation: delete-modal-appear 0.2s ease-out;
+}
+
+.profile-name {
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.profile-logout {
+    padding: 9px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface-3);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.profile-logout:hover {
+    color: var(--danger);
+    border-color: var(--danger-line);
+}
+
+/* phones: the button floats in the top right corner of the screen */
+@media (max-width: 700px) {
+    .profile-wrap {
+        position: fixed;
+        top: calc(8px + env(safe-area-inset-top, 0px));
+        right: calc(10px + env(safe-area-inset-right, 0px));
+        z-index: 70;
+        margin: 0;
+    }
+
+    .profile-button {
+        width: 32px;
+        height: 32px;
+        font-size: 13px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    }
+}

@@ -44,6 +44,7 @@ export default function LoginPage() {
     const [message, setMessage] = useState("");
     const [loading, setLoading] = useState(false);
     const [cooldown, setCooldown] = useState(0);
+    const [signedInEmail, setSignedInEmail] = useState(""); // set when you open this page while logged in
 
     const isSignUp = mode === "signup";
 
@@ -58,16 +59,40 @@ export default function LoginPage() {
             }
         }
 
-        supabase.auth.getSession().then(({ data }) => {
-            if (data.session) {
-                goToPlanner();
+        // A saved session can be stale (deleted account, other Supabase project, expired login).
+        // The planner checks the real user, so this page must check it too - otherwise the two
+        // pages send you back and forth forever and you can never reach the login form.
+        const hasCode = new URLSearchParams(window.location.search).get("code");
+
+        async function checkRealUser(clearIfBroken) {
+            const { data: saved } = await supabase.auth.getSession();
+
+            if (!saved.session) {
+                return;
             }
-        });
+
+            const { data, error: userError } = await supabase.auth.getUser();
+
+            if (!userError && data.user) {
+                if (hasCode) {
+                    // just confirmed the email: straight into the planner
+                    goToPlanner();
+                } else if (active) {
+                    // opened the login page while logged in: let the person choose
+                    setSignedInEmail(data.user.email || "your account");
+                }
+            } else if (clearIfBroken) {
+                await supabase.auth.signOut({ scope: "local" });
+            }
+        }
+
+        // when coming back from the email link the sign-in is still being finished: do not touch it
+        checkRealUser(!hasCode);
 
         // when the link in the email is opened, Supabase signs the person in by itself
         const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
             if (session && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) {
-                goToPlanner();
+                checkRealUser(false);
             }
         });
 
@@ -107,6 +132,13 @@ export default function LoginPage() {
         const timer = setTimeout(() => setCooldown((seconds) => seconds - 1), 1000);
         return () => clearTimeout(timer);
     }, [cooldown]);
+
+    async function handleLogout() {
+        await supabase.auth.signOut();
+        setSignedInEmail("");
+        setError("");
+        setMessage("");
+    }
 
     function switchMode(next) {
         setMode(next);
@@ -223,7 +255,27 @@ export default function LoginPage() {
                     Planner
                 </div>
 
-                {mode === "sent" ? (
+                {signedInEmail ? (
+                    <div className="login-sent">
+                        <h1 className="login-title">You are already logged in</h1>
+
+                        <p className="login-subtitle">
+                            Logged in as <strong>{signedInEmail}</strong>.
+                        </p>
+
+                        <button
+                            className="login-submit"
+                            type="button"
+                            onClick={() => router.replace("/planer")}
+                        >
+                            Open my planner
+                        </button>
+
+                        <button className="login-secondary" type="button" onClick={handleLogout}>
+                            Log out and use another account
+                        </button>
+                    </div>
+                ) : mode === "sent" ? (
                     <div className="login-sent">
                         <div className="login-sent-icon">✉</div>
 

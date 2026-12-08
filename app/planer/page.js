@@ -1199,6 +1199,11 @@ export default function PlanerPage() {
     const stickyDragRef = useRef(null);
     const [draggingSticky, setDraggingSticky] = useState(null); // id while it is being moved
 
+    // profile button (top right)
+    const [userEmail, setUserEmail] = useState("");
+    const [profileOpen, setProfileOpen] = useState(false);
+    const profileRef = useRef(null);
+
     // private board (back side of the table)
     const [boardOpen, setBoardOpen] = useState(false);
 
@@ -1216,6 +1221,7 @@ export default function PlanerPage() {
             }
 
             setUserId(user.id);
+            setUserEmail(user.email || "");
 
             const { data, error: notesError } = await supabase
                 .from("notes")
@@ -1999,6 +2005,23 @@ async function deleteItems() {
         setSelectedItem(null);
     }
 
+
+    // close the profile menu when clicking anywhere else
+    useEffect(() => {
+        function handleOutside(event) {
+            if (profileRef.current && !profileRef.current.contains(event.target)) {
+                setProfileOpen(false);
+            }
+        }
+
+        document.addEventListener("pointerdown", handleOutside);
+        return () => document.removeEventListener("pointerdown", handleOutside);
+    }, []);
+
+    async function handleLogout() {
+        await supabase.auth.signOut();
+        window.location.href = "/login";
+    }
 
     // phone: closes the right-hand drawer (edit / upcoming)
     function closeRightPanel() {
@@ -3170,6 +3193,31 @@ async function deleteItems() {
                         <span className="customize-icon">🗒</span>
                         <span className="customize-label">Board</span>
                     </button>
+
+                    <div className="profile-wrap" ref={profileRef}>
+                        <button
+                            className={`profile-button ${profileOpen ? "is-active" : ""}`}
+                            type="button"
+                            title="Profile"
+                            aria-label="Profile"
+                            onClick={() => setProfileOpen((open) => !open)}
+                        >
+                            {(userEmail.charAt(0) || "?").toUpperCase()}
+                        </button>
+
+                        {profileOpen && (
+                            <div className="profile-popover">
+                                <div className="profile-name">{userEmail.split("@")[0] || "Account"}</div>
+                                <button
+                                    className="profile-logout"
+                                    type="button"
+                                    onClick={handleLogout}
+                                >
+                                    Log out
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </header>
             <div
