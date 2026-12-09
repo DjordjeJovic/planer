@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
 import { dueReminders, describe } from "@/lib/reminders";
 
