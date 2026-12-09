@@ -963,6 +963,73 @@ function PrivateBoard({ supabase, userId, open, onClose }) {
     );
 }
 
+// ---------------- reminders (push notifications) ----------------
+// minutes before the start; 0 = exactly at the start
+const NOTIFY_OPTIONS = [
+    [0, "At the start"],
+    [5, "5 minutes before"],
+    [10, "10 minutes before"],
+    [15, "15 minutes before"],
+    [30, "30 minutes before"],
+    [60, "1 hour before"],
+    [120, "2 hours before"],
+    [1440, "1 day before"],
+];
+
+const PUSH_MESSAGES = {
+    unsupported:
+        "Notifications are not available here. On iPhone, add the planner to your home screen and open it from there.",
+    noworker: "Notifications work in the published app, not while you run npm run dev.",
+    nokey: "Notifications are not set up yet (the public key is missing).",
+    denied: "Notifications are blocked. Allow them in your phone or browser settings.",
+    error: "Could not turn notifications on. Try again.",
+};
+
+// the push key comes as text, the browser wants bytes
+function urlBase64ToUint8Array(base64) {
+    const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+    const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+}
+
+// bell + "when" choice. Used in the add form and in the edit panel.
+function NotifyControl({ on, minutes: before, hint, onToggle, onMinutes }) {
+    return (
+        <div className="notify-block">
+            <div className="notify-row">
+                <button
+                    type="button"
+                    className={`notify-bell ${on ? "is-on" : ""}`}
+                    aria-pressed={on}
+                    title={on ? "Reminder is on" : "Remind me"}
+                    onClick={onToggle}
+                >
+                    {on ? "🔔" : "🔕"}
+                </button>
+
+                {on ? (
+                    <select
+                        className="notify-select"
+                        aria-label="When to remind"
+                        value={before}
+                        onChange={(event) => onMinutes(Number(event.target.value))}
+                    >
+                        {NOTIFY_OPTIONS.map(([value, label]) => (
+                            <option key={value} value={value}>
+                                {label}
+                            </option>
+                        ))}
+                    </select>
+                ) : (
+                    <span className="notify-off-text">No reminder</span>
+                )}
+            </div>
+
+            {hint && <p className="notify-hint">{hint}</p>}
+        </div>
+    );
+}
+
 function snapShare(value, min, max) {
     return Math.max(min, Math.min(max, Math.round(value / 5) * 5));
 }
@@ -1154,6 +1221,9 @@ export default function PlanerPage() {
     const [selectedItem, setSelectedItem] = useState(null);
     const [edit, setEdit] = useState("");
     const [editDescription, setEditDescription] = useState("");
+    const [notifyOn, setNotifyOn] = useState(false);     // bell in the add / edit form
+    const [notifyMin, setNotifyMin] = useState(10);       // minutes before the start
+    const [notifyHint, setNotifyHint] = useState("");
     const [editType, setEditType] = useState("task"); // what the item will be after Save
     const [editDate, setEditDate] = useState("");        // dd.mm.yyyy in the edit panel
     const editDatePickerRef = useRef(null);
@@ -1418,6 +1488,9 @@ export default function PlanerPage() {
         setEventName("");
         setStartTime("");
         setEndTime("");
+        setNotifyOn(false);
+        setNotifyMin(10);
+        setNotifyHint("");
     }
 
     // week navigation: arrows in the popup move one week at a time
@@ -1633,6 +1706,8 @@ async function saveItem() {
         end_time: endTime,
         description: "",
         week_start: weekKey,
+        notify: notifyOn,
+        notify_minutes: notifyMin,
     };
 
     const table = addingType === "task" ? "tasks" : "events";
@@ -1773,6 +1848,8 @@ async function saveEdit() {
         description: editDescription,
         start_time: startTime,
         end_time: endTime,
+        notify: notifyOn,
+        notify_minutes: notifyMin,
     };
 
     // only touch day / week when the date was really changed
@@ -1815,6 +1892,8 @@ async function saveEdit() {
                           description: editDescription,
                           start: startTime,
                           end: endTime,
+                          notify: notifyOn,
+                          notify_minutes: notifyMin,
                           ...(when.changed
                               ? { day: when.day, week_start: when.weekStart }
                               : {}),
@@ -1890,6 +1969,8 @@ async function convertItem() {
             start_time: startTime,
             end_time: endTime,
             description: editDescription,
+            notify: notifyOn,
+            notify_minutes: notifyMin,
             // the date field decides the week: an event lives in that week,
             // a task starts repeating from it
             week_start: when.weekStart,
@@ -2018,7 +2099,144 @@ async function deleteItems() {
         return () => document.removeEventListener("pointerdown", handleOutside);
     }, []);
 
+    // ---------------- push notifications ----------------
+    // asks for permission (must come from a tap), subscribes this device and saves the
+    // subscription, so the server knows where to send the reminders
+    async function ensurePush() {
+        if (!("serviceWorker" in navigator) || !("PushManager" in window) || typeof Notification === "undefined") {
+            return "unsupported";
+        }
+
+        try {
+            // the public key is handed out by the server (/api/vapid-key)
+            const keyResponse = await fetch("/api/vapid-key");
+            const { key: publicKey } = await keyResponse.json();
+
+            if (!publicKey) {
+                return "nokey";
+            }
+
+            const registration = await navigator.serviceWorker.getRegistration();
+
+            if (!registration) {
+                return "noworker";
+            }
+
+            let permission = Notification.permission;
+
+            if (permission === "default") {
+                permission = await Notification.requestPermission();
+            }
+
+            if (permission !== "granted") {
+                return "denied";
+            }
+
+            const ready = await navigator.serviceWorker.ready;
+            let subscription = await ready.pushManager.getSubscription();
+
+            if (!subscription) {
+                subscription = await ready.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlBase64ToUint8Array(publicKey),
+                });
+            }
+
+            const json = subscription.toJSON();
+
+            const { error } = await supabase.from("push_subscriptions").upsert(
+                {
+                    user_id: userId,
+                    endpoint: json.endpoint,
+                    p256dh: json.keys.p256dh,
+                    auth: json.keys.auth,
+                    // reminders are calculated in YOUR clock time
+                    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                },
+                { onConflict: "endpoint" }
+            );
+
+            if (error) {
+                console.error("Greška pri čuvanju pretplate:", error.message);
+                return "error";
+            }
+
+            return "ok";
+        } catch (error) {
+            console.error("Greška pri notifikacijama:", error);
+            return "error";
+        }
+    }
+
+    // the bell in the form
+    async function toggleNotify() {
+        if (notifyOn) {
+            setNotifyOn(false);
+            setNotifyHint("");
+            return;
+        }
+
+        setNotifyHint("");
+        setNotifyOn(true);
+
+        const result = await ensurePush();
+
+        if (result !== "ok") {
+            setNotifyOn(false);
+            setNotifyHint(PUSH_MESSAGES[result] || PUSH_MESSAGES.error);
+        }
+    }
+
+    // keep this device's subscription fresh (new time zone, same account on a new login)
+    useEffect(() => {
+        if (!userId || !("serviceWorker" in navigator) || typeof Notification === "undefined") {
+            return;
+        }
+
+        if (Notification.permission !== "granted") {
+            return;
+        }
+
+        navigator.serviceWorker.getRegistration().then(async (registration) => {
+            if (!registration) {
+                return;
+            }
+
+            const subscription = await registration.pushManager.getSubscription();
+
+            if (!subscription) {
+                return;
+            }
+
+            const json = subscription.toJSON();
+
+            await supabase.from("push_subscriptions").upsert(
+                {
+                    user_id: userId,
+                    endpoint: json.endpoint,
+                    p256dh: json.keys.p256dh,
+                    auth: json.keys.auth,
+                    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                },
+                { onConflict: "endpoint" }
+            );
+        });
+    }, [userId]);
+
     async function handleLogout() {
+        // this phone must stop getting this account's reminders
+        try {
+            const registration =
+                "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
+            const subscription = registration ? await registration.pushManager.getSubscription() : null;
+
+            if (subscription) {
+                await supabase.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint);
+            }
+        } catch (error) {
+            // not important: logging out must always work
+        }
+
         await supabase.auth.signOut();
         window.location.href = "/login";
     }
@@ -3291,6 +3509,9 @@ async function deleteItems() {
                                                 setStartTime(item.start);
                                                 setEndTime(item.end);
                                                 setEditDescription(item.description || "");
+                                                setNotifyOn(Boolean(item.notify));
+                                                setNotifyMin(item.notify_minutes ?? 10);
+                                                setNotifyHint("");
                                                 {if(deleteSelect){
                                                     if(forDelete.includes(item.id)) {
                                                     setForDelete((previous) =>
@@ -3666,6 +3887,14 @@ async function deleteItems() {
                                                 <span className="edit-duration">{editDurationText}</span>
                                             </div>
 
+                                            <NotifyControl
+                                                on={notifyOn}
+                                                minutes={notifyMin}
+                                                hint={notifyHint}
+                                                onToggle={toggleNotify}
+                                                onMinutes={setNotifyMin}
+                                            />
+
                                             <textarea
                                                 id="edit-description"
                                                 className="edit-description-input"
@@ -3918,6 +4147,14 @@ async function deleteItems() {
                                 />
                             </label>
                         </div>
+
+                        <NotifyControl
+                            on={notifyOn}
+                            minutes={notifyMin}
+                            hint={notifyHint}
+                            onToggle={toggleNotify}
+                            onMinutes={setNotifyMin}
+                        />
 
                         <div className="selected-day">
                             <span>Day</span>

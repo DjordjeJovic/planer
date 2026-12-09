@@ -1,7 +1,7 @@
 // Planner service worker. Deliberately small and careful:
 // - it NEVER stores your data (Supabase calls are not touched at all)
 // - it only keeps the app's own files and an offline page
-const VERSION = "planner-v1";
+const VERSION = "planner-v2";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/icon-192.png", "/icon-512.png"];
 
@@ -55,4 +55,43 @@ self.addEventListener("fetch", (event) => {
             )
         );
     }
+});
+
+// ---- push notifications ----
+self.addEventListener("push", (event) => {
+    let data = {};
+
+    try {
+        data = event.data ? event.data.json() : {};
+    } catch (error) {
+        data = { title: "Planner", body: event.data ? event.data.text() : "" };
+    }
+
+    event.waitUntil(
+        self.registration.showNotification(data.title || "Planner", {
+            body: data.body || "",
+            icon: "/icon-192.png",
+            badge: "/icon-192.png",
+            tag: data.tag,
+            data: { url: data.url || "/planer" },
+        })
+    );
+});
+
+// tapping the notification opens (or focuses) the planner
+self.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+    const target = (event.notification.data && event.notification.data.url) || "/planer";
+
+    event.waitUntil(
+        self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+            for (const client of windows) {
+                if ("focus" in client) {
+                    return client.focus();
+                }
+            }
+
+            return self.clients.openWindow(target);
+        })
+    );
 });
