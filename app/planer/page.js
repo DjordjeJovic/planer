@@ -3906,7 +3906,7 @@ async function deleteItems() {
 
                                             <div className="edit-actions">
                                                 <button
-                                                    className="edit-delete-button edit-delete-icon"
+                                                    className="delete-x"
                                                     type="button"
                                                     aria-label="Delete"
                                                     title="Delete"
